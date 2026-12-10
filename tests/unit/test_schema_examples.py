@@ -87,3 +87,41 @@ def test_scene_example_is_consistent(path: Path) -> None:
         all_ids = set(ids)
         for c in rev["changes"]:
             assert c["target"] in all_ids, c
+
+
+PROJECT_EXAMPLES = sorted((SCHEMAS / "examples" / "projects").glob("*.json"))
+STAGE_ORDER = [
+    "upload", "parse", "review_warnings", "assets", "cameras",
+    "assemble", "preview", "render", "review_result",
+]
+
+
+def test_project_examples_exist() -> None:
+    assert PROJECT_EXAMPLES
+
+
+@pytest.mark.parametrize("path", PROJECT_EXAMPLES, ids=lambda p: p.name)
+def test_project_example_matches_schema(path: Path) -> None:
+    errors = sorted(_validator("project.schema.json").iter_errors(_load(path)), key=str)
+    assert not errors, "\n".join(f"{list(e.path)}: {e.message}" for e in errors)
+
+
+@pytest.mark.parametrize("path", PROJECT_EXAMPLES, ids=lambda p: p.name)
+def test_project_example_is_consistent(path: Path) -> None:
+    """단계 순서, 버전·도면·결과물 참조가 서로 맞는지."""
+    p = _load(path)
+    assert [s["id"] for s in p["stages"]] == STAGE_ORDER
+    revs = [r["number"] for r in p["revisions"]]
+    assert revs == sorted(set(revs)), "버전 번호 중복 또는 순서 틀림"
+    assert p["current_revision"] in revs
+    source_ids = {s["source_id"] for s in p["sources"]}
+    for r in p["revisions"]:
+        assert r["source_id"] in source_ids
+        if r["number"] > 0:
+            assert r["parent"] in revs and r["parent"] < r["number"]
+    for o in p["outputs"]:
+        assert o["revision"] in revs
+        if "compare_with" in o:
+            assert o["compare_with"] in revs
+    out_ids = [o["output_id"] for o in p["outputs"]]
+    assert len(out_ids) == len(set(out_ids))

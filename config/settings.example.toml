@@ -27,6 +27,11 @@ enabled = false          # AI 자동 채우기. 켜려면 true + .env의 ANTHROP
 model = ""               # 사용할 Claude 모델 id
 api_key_env = "ANTHROPIC_API_KEY"
 
+[nl_edit]
+enabled = false          # 자연어 수정 (모듈 8)
+model = ""
+api_key_env = "ANTHROPIC_API_KEY"
+
 [runpod]
 api_key_env = "RUNPOD_API_KEY"
 max_job_minutes = 30

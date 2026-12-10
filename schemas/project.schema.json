@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/teferi90/3dinterior/schemas/project.schema.json",
+  "title": "프로젝트 장부 (project.json)",
+  "description": "data/projects/<pid>/project.json. 모듈 ⑧ 프로젝트 관리자만 쓴다. 단계 진행 상태, 프로젝트에 속한 파일, 버전별 사용 에셋·설정, 결과물, 작업 기록 목록. 자세한 설명은 docs/modules/08-project-manager.md",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project_id", "name", "created_at", "updated_at", "current_revision", "stages", "sources", "revisions", "outputs"],
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "project_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
+    "name": { "type": "string", "minLength": 1 },
+    "client": { "type": "string" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "current_revision": { "type": "integer", "minimum": 0, "description": "상담 화면이 보여 주는 버전" },
+    "stages": {
+      "type": "array",
+      "description": "단계 순서대로. 단계 id 목록은 모듈 ⑧ 지시서",
+      "items": { "$ref": "#/$defs/stage" }
+    },
+    "sources": {
+      "type": "array",
+      "description": "올린 원본 도면. 다시 올릴 때마다 항목 추가 (덮어쓰지 않음)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_id", "original_name", "stored_path", "sha256", "uploaded_at", "uploaded_by"],
+        "properties": {
+          "source_id": { "type": "string", "pattern": "^S-[0-9]{3,}$" },
+          "original_name": { "type": "string", "description": "디자이너가 올린 파일 이름 그대로 (예: 2612_한남동A아파트.dwg)" },
+          "stored_path": { "type": "string", "description": "프로젝트 폴더 기준 상대 경로" },
+          "dxf_path": { "type": "string" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "uploaded_at": { "type": "string", "format": "date-time" },
+          "uploaded_by": { "type": "string" },
+          "active": { "type": "boolean", "description": "현재 장면의 기준 도면인가" }
+        }
+      }
+    },
+    "revisions": {
+      "type": "array",
+      "description": "장면 명세 버전 목록 (원본은 scene/rev-NNNN.json)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["number", "scene_path", "source_id", "created_at", "created_by", "via", "assets_used", "design"],
+        "properties": {
+          "number": { "type": "integer", "minimum": 0 },
+          "parent": { "type": ["integer", "null"] },
+          "label": { "type": "string" },
+          "scene_path": { "type": "string" },
+          "blend_path": { "type": "string" },
+          "source_id": { "type": "string", "description": "어느 도면에서 나온 장면인가" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "created_by": { "type": "string" },
+          "via": { "enum": ["parse", "reparse", "consult", "natural_language", "restore", "designer"], "description": "어떻게 만들어졌나" },
+          "request_text": { "type": "string", "description": "자연어 수정이면 원래 문장" },
+          "change_count": { "type": "integer", "minimum": 0 },
+          "assets_used": {
+            "type": "array",
+            "description": "이 버전이 쓰는 에셋과 그 시점의 에셋 내용 해시 (나중에 에셋이 바뀌면 알 수 있게)",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "asset_hash", "used_by"],
+              "properties": {
+                "code": { "type": "string" },
+                "variant": { "type": "string" },
+                "asset_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                "used_by": { "type": "array", "items": { "type": "string" }, "description": "장면 객체 id (예: R-001.floor, F-001)" }
+              }
+            }
+          },
+          "design": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "재질·디자인 설정 요약 (화면 표시용, 원본은 장면 명세)",
+            "required": ["finishes", "lighting_preset", "render"],
+            "properties": {
+              "finishes": { "type": "object", "additionalProperties": { "type": "string" }, "description": "\"R-001.floor\": \"FL-OAK-01\" 형식" },
+              "lighting_preset": { "type": "string" },
+              "render": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["width", "height", "samples"],
+                "properties": {
+                  "width": { "type": "integer" },
+                  "height": { "type": "integer" },
+                  "samples": { "type": "integer" }
+                }
+              },
+              "camera_ids": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "description": "만들어진 결과물. 어느 버전·시점·설정에서 나왔는지",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["output_id", "kind", "path", "revision", "created_at"],
+        "properties": {
+          "output_id": { "type": "string", "pattern": "^O-[0-9]{4,}$" },
+          "kind": { "enum": ["preview", "render", "compare", "blend", "report"] },
+          "path": { "type": "string" },
+          "revision": { "type": "integer", "minimum": 0 },
+          "compare_with": { "type": "integer", "minimum": 0, "description": "비교 이미지의 수정 전 버전" },
+          "camera_id": { "type": "string" },
+          "width": { "type": "integer" },
+          "height": { "type": "integer" },
+          "job_id": { "type": "string" },
+          "cost_usd": { "type": "number", "minimum": 0 },
+          "created_at": { "type": "string", "format": "date-time" },
+          "stale": { "type": "boolean", "description": "이 결과를 만든 뒤 사용 에셋이 바뀜 (다시 렌더 권장)" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status"],
+      "properties": {
+        "id": { "enum": ["upload", "parse", "review_warnings", "assets", "cameras", "assemble", "preview", "render", "review_result"] },
+        "status": { "enum": ["pending", "running", "done", "failed", "needs_human", "outdated", "skipped"] },
+        "revision": { "type": "integer", "minimum": 0, "description": "이 단계가 마지막으로 처리한 장면 버전" },
+        "input_hash": { "type": "string", "description": "이 단계 입력의 해시. 같으면 다시 실행하지 않음" },
+        "started_at": { "type": "string", "format": "date-time" },
+        "finished_at": { "type": "string", "format": "date-time" },
+        "attempts": { "type": "integer", "minimum": 0 },
+        "checks": {
+          "type": "array",
+          "description": "단계 끝 자동 검사 결과",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "passed"],
+            "properties": {
+              "name": { "type": "string" },
+              "passed": { "type": "boolean" },
+              "detail_ko": { "type": "string" }
+            }
+          }
+        },
+        "error_ko": { "type": ["string", "null"] },
+        "next_action_ko": { "type": "string", "description": "사람에게 안내할 다음 할 일" }
+      }
+    }
+  }
+}

@@ -15,9 +15,9 @@
 | [docs/scene-spec.md](docs/scene-spec.md) | 모든 모듈이 공유하는 "장면 명세" 파일 설명 | 개발 |
 | [docs/layer-rules.md](docs/layer-rules.md) | 디자이너가 DWG를 그릴 때 지킬 레이어 규칙 | 디자이너 |
 | [docs/testing.md](docs/testing.md) | 테스트 방식과 테스트 자료 폴더 구조 | 개발 |
-| [docs/modules/](docs/modules/) | 모듈 7개의 작업 지시서 (테스트 통과 조건 포함) | Claude Code |
+| [docs/modules/](docs/modules/) | 모듈 8개의 작업 지시서 (테스트 통과 조건 포함) | Claude Code |
 
-## 모듈 7개
+## 모듈 8개
 
 1. [도면 해석기](docs/modules/01-plan-parser.md): DWG → 장면 명세(JSON)
 2. [에셋 생성기](docs/modules/02-asset-generator.md): 메이커 사진 → 3D 가구(Tripo API), 마감재 재질
@@ -26,6 +26,7 @@
 5. [클라우드 렌더 연동](docs/modules/05-cloud-render.md): RunPod GPU로 투시도 렌더
 6. [비교 이미지 합성](docs/modules/06-compare-image.md): 수정 전·후 나란히 비교 이미지
 7. [운영 화면](docs/modules/07-web-console.md): 디자이너용·상담용 웹 화면
+8. [프로젝트 관리자](docs/modules/08-project-manager.md): 진행 단계 관리·재실행, 프로젝트 정보·변경 이력, 자연어 수정
 
 ## 확정된 기술 선택
 

@@ -1,0 +1,406 @@
+{
+  "schema_version": "1.0",
+  "project_id": "example-living-kitchen",
+  "name": "예시 2: 거실+주방",
+  "created_at": "2026-12-10T09:00:00+09:00",
+  "updated_at": "2026-12-12T14:25:00+09:00",
+  "current_revision": 2,
+  "stages": [
+    {
+      "id": "upload",
+      "status": "done",
+      "finished_at": "2026-12-10T09:00:00+09:00",
+      "attempts": 1
+    },
+    {
+      "id": "parse",
+      "status": "done",
+      "revision": 0,
+      "input_hash": "d3e2ee7f72007e579145afa0ade327d8fbbfcdd3d34440051acd02f9fcfa8d32",
+      "finished_at": "2026-12-10T09:01:00+09:00",
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "스키마 검사",
+          "passed": true
+        },
+        {
+          "name": "오류 수준 경고 없음",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "review_warnings",
+      "status": "done",
+      "finished_at": "2026-12-10T09:20:00+09:00",
+      "checks": [
+        {
+          "name": "디자이너 확인",
+          "passed": true,
+          "detail_ko": "경고 1건 확인함"
+        }
+      ]
+    },
+    {
+      "id": "assets",
+      "status": "done",
+      "revision": 2,
+      "checks": [
+        {
+          "name": "사용 에셋 모두 승인됨",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "cameras",
+      "status": "done",
+      "revision": 2,
+      "checks": [
+        {
+          "name": "시점 1개 이상",
+          "passed": true,
+          "detail_ko": "3개"
+        }
+      ]
+    },
+    {
+      "id": "assemble",
+      "status": "done",
+      "revision": 2,
+      "input_hash": "5e3cf12147cca0b3d28c67be8bd1c482d2a84c03096cebbb57c83963cef60f46",
+      "finished_at": "2026-12-12T14:21:00+09:00",
+      "attempts": 1
+    },
+    {
+      "id": "preview",
+      "status": "done",
+      "revision": 2,
+      "finished_at": "2026-12-12T14:22:00+09:00",
+      "attempts": 1
+    },
+    {
+      "id": "render",
+      "status": "failed",
+      "revision": 2,
+      "started_at": "2026-12-12T14:23:00+09:00",
+      "finished_at": "2026-12-12T14:25:00+09:00",
+      "attempts": 2,
+      "checks": [
+        {
+          "name": "이미지 크기 1920×1080",
+          "passed": false,
+          "detail_ko": "CAM-02 이미지를 받지 못함"
+        }
+      ],
+      "error_ko": "클라우드 GPU가 부족해 CAM-02 렌더를 시작하지 못했습니다.",
+      "next_action_ko": "잠시 후 [렌더부터 다시]를 눌러 주세요. CAM-01, CAM-03은 이미 완료되어 다시 렌더하지 않습니다."
+    },
+    {
+      "id": "review_result",
+      "status": "pending"
+    }
+  ],
+  "sources": [
+    {
+      "source_id": "S-001",
+      "original_name": "2612_예시거실주방.dwg",
+      "stored_path": "input/S-001_2612_예시거실주방.dwg",
+      "dxf_path": "input/S-001.dxf",
+      "sha256": "d3e2ee7f72007e579145afa0ade327d8fbbfcdd3d34440051acd02f9fcfa8d32",
+      "uploaded_at": "2026-12-10T09:00:00+09:00",
+      "uploaded_by": "디자이너1",
+      "active": true
+    }
+  ],
+  "revisions": [
+    {
+      "number": 0,
+      "parent": null,
+      "scene_path": "scene/rev-0000.json",
+      "blend_path": "blend/rev-0000.blend",
+      "source_id": "S-001",
+      "created_at": "2026-12-10T09:01:00+09:00",
+      "created_by": "plan_parser",
+      "via": "parse",
+      "change_count": 0,
+      "assets_used": [
+        {
+          "code": "SOFA-A01",
+          "variant": "beige",
+          "asset_hash": "d32ce7bf0277fd2ca3b66a30089a20f155213111e9e1c04b99436dacb9dd910a",
+          "used_by": [
+            "F-001"
+          ]
+        },
+        {
+          "code": "TABLE-C02",
+          "asset_hash": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c",
+          "used_by": [
+            "F-002"
+          ]
+        },
+        {
+          "code": "DTABLE-B01",
+          "asset_hash": "8297bd9874ff2c131ea8a294b6779d2d6c68eebb1b6464289a695232d6a8a6aa",
+          "used_by": [
+            "F-003"
+          ]
+        },
+        {
+          "code": "FL-OAK-01",
+          "asset_hash": "df877645404747cb797334b8055b51fc081856d44f5f59a4107f3cdd495c7a0e",
+          "used_by": [
+            "R-001.floor"
+          ]
+        },
+        {
+          "code": "TL-PORC-01",
+          "asset_hash": "a90f3430a9e87ec8db91f5a97db150187d4c564795722d667cde8c2a619c9748",
+          "used_by": [
+            "R-002.floor"
+          ]
+        },
+        {
+          "code": "PT-WHITE-01",
+          "asset_hash": "018fa96a44715c90bf93be148069cb28dd45d398f2cc75aa1565311f6e55d174",
+          "used_by": [
+            "R-001.wall",
+            "R-001.ceiling",
+            "R-002.ceiling"
+          ]
+        }
+      ],
+      "design": {
+        "finishes": {
+          "R-001.floor": "FL-OAK-01",
+          "R-001.wall": "PT-WHITE-01",
+          "R-001.ceiling": "PT-WHITE-01",
+          "R-002.floor": "TL-PORC-01",
+          "R-002.wall": "#F2EFE9",
+          "R-002.ceiling": "PT-WHITE-01",
+          "W-005@R-001": "WL-STONE-02",
+          "B-001.finish": "FM-WHITE-01",
+          "B-001.countertop": "FM-STONE-03",
+          "B-002.finish": "FM-WHITE-01"
+        },
+        "lighting_preset": "day",
+        "render": {
+          "width": 1920,
+          "height": 1080,
+          "samples": 256
+        },
+        "camera_ids": [
+          "CAM-01",
+          "CAM-02",
+          "CAM-03"
+        ]
+      }
+    },
+    {
+      "number": 1,
+      "parent": 0,
+      "label": "A안",
+      "scene_path": "scene/rev-0001.json",
+      "source_id": "S-001",
+      "created_at": "2026-12-12T14:00:00+09:00",
+      "created_by": "상담실",
+      "via": "consult",
+      "change_count": 1,
+      "assets_used": [
+        {
+          "code": "SOFA-A01",
+          "variant": "beige",
+          "asset_hash": "d32ce7bf0277fd2ca3b66a30089a20f155213111e9e1c04b99436dacb9dd910a",
+          "used_by": [
+            "F-001"
+          ]
+        },
+        {
+          "code": "TABLE-C02",
+          "asset_hash": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c",
+          "used_by": [
+            "F-002"
+          ]
+        },
+        {
+          "code": "DTABLE-B01",
+          "asset_hash": "8297bd9874ff2c131ea8a294b6779d2d6c68eebb1b6464289a695232d6a8a6aa",
+          "used_by": [
+            "F-003"
+          ]
+        },
+        {
+          "code": "FL-OAK-01",
+          "asset_hash": "df877645404747cb797334b8055b51fc081856d44f5f59a4107f3cdd495c7a0e",
+          "used_by": [
+            "R-001.floor"
+          ]
+        },
+        {
+          "code": "TL-PORC-01",
+          "asset_hash": "a90f3430a9e87ec8db91f5a97db150187d4c564795722d667cde8c2a619c9748",
+          "used_by": [
+            "R-002.floor"
+          ]
+        },
+        {
+          "code": "PT-WHITE-01",
+          "asset_hash": "018fa96a44715c90bf93be148069cb28dd45d398f2cc75aa1565311f6e55d174",
+          "used_by": [
+            "R-001.wall",
+            "R-001.ceiling",
+            "R-002.ceiling"
+          ]
+        }
+      ],
+      "design": {
+        "finishes": {
+          "R-001.floor": "FL-OAK-01",
+          "R-001.wall": "PT-WHITE-01",
+          "R-001.ceiling": "PT-WHITE-01",
+          "R-002.floor": "TL-PORC-01",
+          "R-002.wall": "#F2EFE9",
+          "R-002.ceiling": "PT-WHITE-01",
+          "W-005@R-001": "WL-STONE-02",
+          "B-001.finish": "FM-WHITE-01",
+          "B-001.countertop": "FM-STONE-03",
+          "B-002.finish": "FM-WHITE-01"
+        },
+        "lighting_preset": "day",
+        "render": {
+          "width": 1920,
+          "height": 1080,
+          "samples": 256
+        },
+        "camera_ids": [
+          "CAM-01",
+          "CAM-02",
+          "CAM-03"
+        ]
+      }
+    },
+    {
+      "number": 2,
+      "parent": 1,
+      "label": "B안 (고객 2차 요청)",
+      "scene_path": "scene/rev-0002.json",
+      "blend_path": "blend/rev-0002.blend",
+      "source_id": "S-001",
+      "created_at": "2026-12-12T14:20:00+09:00",
+      "created_by": "상담실",
+      "via": "natural_language",
+      "request_text": "거실 바닥은 그레이 타일로, 소파는 차콜색으로 바꿔줘",
+      "change_count": 2,
+      "assets_used": [
+        {
+          "code": "SOFA-A01",
+          "variant": "charcoal",
+          "asset_hash": "d32ce7bf0277fd2ca3b66a30089a20f155213111e9e1c04b99436dacb9dd910a",
+          "used_by": [
+            "F-001"
+          ]
+        },
+        {
+          "code": "TABLE-C02",
+          "asset_hash": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c",
+          "used_by": [
+            "F-002"
+          ]
+        },
+        {
+          "code": "DTABLE-B01",
+          "asset_hash": "8297bd9874ff2c131ea8a294b6779d2d6c68eebb1b6464289a695232d6a8a6aa",
+          "used_by": [
+            "F-003"
+          ]
+        },
+        {
+          "code": "FL-GRAY-03",
+          "asset_hash": "0e92d69f9b951b18299f34b2e53dbba7e9ad0b070883c040c0fcc1f74e1985ef",
+          "used_by": [
+            "R-001.floor"
+          ]
+        },
+        {
+          "code": "TL-PORC-01",
+          "asset_hash": "a90f3430a9e87ec8db91f5a97db150187d4c564795722d667cde8c2a619c9748",
+          "used_by": [
+            "R-002.floor"
+          ]
+        },
+        {
+          "code": "PT-WHITE-01",
+          "asset_hash": "018fa96a44715c90bf93be148069cb28dd45d398f2cc75aa1565311f6e55d174",
+          "used_by": [
+            "R-001.wall",
+            "R-001.ceiling",
+            "R-002.ceiling"
+          ]
+        }
+      ],
+      "design": {
+        "finishes": {
+          "R-001.floor": "FL-GRAY-03",
+          "R-001.wall": "PT-WHITE-01",
+          "R-001.ceiling": "PT-WHITE-01",
+          "R-002.floor": "TL-PORC-01",
+          "R-002.wall": "#F2EFE9",
+          "R-002.ceiling": "PT-WHITE-01",
+          "W-005@R-001": "WL-STONE-02",
+          "B-001.finish": "FM-WHITE-01",
+          "B-001.countertop": "FM-STONE-03",
+          "B-002.finish": "FM-WHITE-01"
+        },
+        "lighting_preset": "day",
+        "render": {
+          "width": 1920,
+          "height": 1080,
+          "samples": 256
+        },
+        "camera_ids": [
+          "CAM-01",
+          "CAM-02",
+          "CAM-03"
+        ]
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "output_id": "O-0001",
+      "kind": "render",
+      "path": "renders/rev-0000/CAM-01.png",
+      "revision": 0,
+      "camera_id": "CAM-01",
+      "width": 1920,
+      "height": 1080,
+      "job_id": "p-rev0000-1",
+      "cost_usd": 0.04,
+      "created_at": "2026-12-10T10:00:00+09:00",
+      "stale": false
+    },
+    {
+      "output_id": "O-0002",
+      "kind": "render",
+      "path": "renders/rev-0002/CAM-01.png",
+      "revision": 2,
+      "camera_id": "CAM-01",
+      "width": 1920,
+      "height": 1080,
+      "job_id": "p-rev0002-1",
+      "cost_usd": 0.04,
+      "created_at": "2026-12-12T14:24:00+09:00"
+    },
+    {
+      "output_id": "O-0003",
+      "kind": "compare",
+      "path": "compare/rev-0000_vs_rev-0002_CAM-01.png",
+      "revision": 2,
+      "compare_with": 0,
+      "camera_id": "CAM-01",
+      "created_at": "2026-12-12T14:24:00+09:00"
+    }
+  ]
+}

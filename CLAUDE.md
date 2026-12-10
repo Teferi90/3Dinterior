@@ -7,7 +7,7 @@
 ## 작업을 시작하기 전에 반드시 읽을 것
 
 1. 맡은 모듈의 작업 지시서: `docs/modules/0N-*.md`
-2. 모듈 간 약속: `docs/scene-spec.md`, `schemas/scene.schema.json`, `schemas/asset.schema.json`
+2. 모듈 간 약속: `docs/scene-spec.md`, `schemas/scene.schema.json`, `schemas/asset.schema.json`, `schemas/project.schema.json`
 3. 전체 구조: `docs/architecture.md`
 4. 테스트 규칙: `docs/testing.md`
 
@@ -32,6 +32,7 @@ src/interior3d/
   render_cloud/    # ⑤ 클라우드 렌더 연동
   compare/         # ⑥ 비교 이미지 합성
   webapp/          # ⑦ 운영 화면 (FastAPI + 템플릿)
+  project/         # ⑧ 프로젝트 관리자 (장부, 단계 실행, 변경 적용, 자연어 수정)
   cli.py           # `interior3d` 명령줄 진입점
 schemas/           # JSON 스키마와 예시 (모듈 간 계약. 바꾸려면 아래 "계약 변경" 절차)
 tests/
@@ -89,7 +90,8 @@ ruff check . && ruff format --check .             # 린트
 - 테스트를 통과시키려고 테스트를 지우거나 건너뛰게(skip) 바꾸지 말 것
 - 도면에 없는 벽·문·창을 추측해서 만들지 말 것. 모르면 경고를 남긴다
 - 디자이너에게 설정 파일(TOML, JSON)을 직접 편집하게 만들지 말 것. 사람이 넣는 정보는 운영 화면이나 엑셀 양식으로 받는다
-- 상담용 화면에서 벽·문·창·치수를 바꿀 수 있게 만들지 말 것 (디자이너만 도면에서 수정)
+- 상담용 화면·자연어 수정에서 벽·문·창·치수를 바꿀 수 있게 만들지 말 것 (디자이너만 도면에서 수정)
+- 장면 명세 새 버전과 `project.json`은 ⑧ 프로젝트 관리자 함수로만 만들고 고칠 것 (다른 모듈이 직접 쓰지 않음)
 
 ## 완료 보고 형식
 
