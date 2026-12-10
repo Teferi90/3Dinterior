@@ -1,0 +1,42 @@
+# 이 파일을 config/settings.toml로 복사해서 쓴다. settings.toml은 Git에 올리지 않는다.
+# API 키는 여기에 직접 적지 말고 .env의 환경변수 이름만 적는다.
+
+[defaults]
+ceiling_height_mm = 2400
+door_height_mm = 2100
+window_sill_mm = 900
+window_head_mm = 2100
+eye_height_mm = 1500
+
+[render]
+width_px = 1920          # 4K로 올릴 때 3840
+height_px = 1080
+samples = 256
+preview_width_px = 960
+
+[budget]
+monthly_warn_usd = 100
+monthly_limit_usd = 130
+
+[tripo]
+api_key_env = "TRIPO_API_KEY"
+max_retries_per_asset = 3
+
+[spec_extract]
+enabled = false          # AI 자동 채우기. 켜려면 true + .env의 ANTHROPIC_API_KEY
+model = ""               # 사용할 Claude 모델 id
+api_key_env = "ANTHROPIC_API_KEY"
+
+[nl_edit]
+enabled = false          # 자연어 수정 (모듈 8)
+model = ""
+api_key_env = "ANTHROPIC_API_KEY"
+
+[runpod]
+api_key_env = "RUNPOD_API_KEY"
+max_job_minutes = 30
+
+[paths]
+data_dir = "data"
+oda_converter = ""       # ODA File Converter 실행 파일 경로. 비우면 PATH에서 찾음
+blender_bin = ""         # 비우면 BLENDER_BIN 환경변수 또는 PATH의 blender

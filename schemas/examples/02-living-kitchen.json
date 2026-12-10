@@ -1,0 +1,485 @@
+{
+  "schema_version": "1.0",
+  "project": {
+    "id": "example-living-kitchen",
+    "name": "예시 2: 거실+주방",
+    "client": "(예시)",
+    "notes": "입면도 2개, 우물천장 1, 붙박이 주방, 가구 3"
+  },
+  "units": "mm",
+  "source": {
+    "files": [
+      "example-living-kitchen.dwg"
+    ],
+    "parser_version": "0.1.0",
+    "parsed_at": "2026-12-10T09:00:00+09:00"
+  },
+  "revision": {
+    "number": 0,
+    "parent": null,
+    "created_at": "2026-12-10T09:00:00+09:00",
+    "created_by": "plan_parser",
+    "changes": []
+  },
+  "defaults": {
+    "ceiling_height": 2400,
+    "door_height": 2100,
+    "window_sill": 900,
+    "window_head": 2100
+  },
+  "walls": [
+    {
+      "id": "W-001",
+      "kind": "wall",
+      "outline": [
+        [
+          -200,
+          -200
+        ],
+        [
+          7200,
+          -200
+        ],
+        [
+          7200,
+          0
+        ],
+        [
+          -200,
+          0
+        ]
+      ],
+      "height": 2350,
+      "height_source": "elevation"
+    },
+    {
+      "id": "W-002",
+      "kind": "wall",
+      "outline": [
+        [
+          7000,
+          0
+        ],
+        [
+          7200,
+          0
+        ],
+        [
+          7200,
+          4500
+        ],
+        [
+          7000,
+          4500
+        ]
+      ],
+      "height": 2350,
+      "height_source": "elevation"
+    },
+    {
+      "id": "W-003",
+      "kind": "wall",
+      "outline": [
+        [
+          -200,
+          4500
+        ],
+        [
+          7200,
+          4500
+        ],
+        [
+          7200,
+          4700
+        ],
+        [
+          -200,
+          4700
+        ]
+      ],
+      "height": 2350,
+      "height_source": "elevation"
+    },
+    {
+      "id": "W-004",
+      "kind": "wall",
+      "outline": [
+        [
+          -200,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          4500
+        ],
+        [
+          -200,
+          4500
+        ]
+      ],
+      "height": 2350,
+      "height_source": "elevation"
+    },
+    {
+      "id": "W-005",
+      "kind": "partition",
+      "outline": [
+        [
+          4500,
+          2500
+        ],
+        [
+          4600,
+          2500
+        ],
+        [
+          4600,
+          4500
+        ],
+        [
+          4500,
+          4500
+        ]
+      ],
+      "height": 2350,
+      "height_source": "elevation",
+      "finish_overrides": [
+        {
+          "room_id": "R-001",
+          "finish": "WL-STONE-02"
+        }
+      ]
+    }
+  ],
+  "openings": [
+    {
+      "id": "D-001",
+      "type": "door",
+      "block_name": "DOOR-SWING-1",
+      "wall_id": "W-001",
+      "center": [
+        6200,
+        -100
+      ],
+      "rotation": 0,
+      "width": 1000,
+      "sill_height": 0,
+      "head_height": 2100,
+      "height_source": "elevation",
+      "swing": "right"
+    },
+    {
+      "id": "WIN-001",
+      "type": "window",
+      "block_name": "WIN-SLIDE-2",
+      "wall_id": "W-003",
+      "center": [
+        2200,
+        4600
+      ],
+      "rotation": 0,
+      "width": 2400,
+      "sill_height": 400,
+      "head_height": 2200,
+      "height_source": "elevation"
+    },
+    {
+      "id": "WIN-002",
+      "type": "window",
+      "block_name": "WIN-FIX-1",
+      "wall_id": "W-002",
+      "center": [
+        7100,
+        3200
+      ],
+      "rotation": 90,
+      "width": 900,
+      "sill_height": 900,
+      "head_height": 2100,
+      "height_source": "default"
+    }
+  ],
+  "rooms": [
+    {
+      "id": "R-001",
+      "name": "거실",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          4500,
+          0
+        ],
+        [
+          4500,
+          4500
+        ],
+        [
+          0,
+          4500
+        ]
+      ],
+      "ceiling_height": 2350,
+      "ceiling_source": "elevation",
+      "ceiling_zones": [
+        {
+          "outline": [
+            [
+              800,
+              800
+            ],
+            [
+              3700,
+              800
+            ],
+            [
+              3700,
+              3700
+            ],
+            [
+              800,
+              3700
+            ]
+          ],
+          "height": 2500,
+          "height_source": "elevation"
+        }
+      ],
+      "finishes": {
+        "floor": "FL-OAK-01",
+        "wall": "PT-WHITE-01",
+        "ceiling": "PT-WHITE-01"
+      },
+      "lighting_preset": "day"
+    },
+    {
+      "id": "R-002",
+      "name": "주방",
+      "outline": [
+        [
+          4500,
+          0
+        ],
+        [
+          7000,
+          0
+        ],
+        [
+          7000,
+          4500
+        ],
+        [
+          4500,
+          4500
+        ]
+      ],
+      "ceiling_height": 2350,
+      "ceiling_source": "elevation",
+      "finishes": {
+        "floor": "TL-PORC-01",
+        "wall": "#F2EFE9",
+        "ceiling": "PT-WHITE-01"
+      },
+      "lighting_preset": "day"
+    }
+  ],
+  "furniture": [
+    {
+      "id": "F-001",
+      "asset_code": "SOFA-A01",
+      "variant": "beige",
+      "position": [
+        2250,
+        600,
+        0
+      ],
+      "rotation": 180,
+      "room_id": "R-001"
+    },
+    {
+      "id": "F-002",
+      "asset_code": "TABLE-C02",
+      "position": [
+        2250,
+        1700,
+        0
+      ],
+      "rotation": 0,
+      "room_id": "R-001"
+    },
+    {
+      "id": "F-003",
+      "asset_code": "DTABLE-B01",
+      "position": [
+        5750,
+        1500,
+        0
+      ],
+      "rotation": 0,
+      "room_id": "R-002"
+    }
+  ],
+  "builtins": [
+    {
+      "id": "B-001",
+      "kind": "base_cabinet",
+      "label": "하부장",
+      "outline": [
+        [
+          4600,
+          3900
+        ],
+        [
+          7000,
+          3900
+        ],
+        [
+          7000,
+          4500
+        ],
+        [
+          4600,
+          4500
+        ]
+      ],
+      "front_edge": 0,
+      "bottom": 0,
+      "height": 850,
+      "height_source": "elevation",
+      "door_count": 4,
+      "finish": "FM-WHITE-01",
+      "countertop_finish": "FM-STONE-03",
+      "room_id": "R-002"
+    },
+    {
+      "id": "B-002",
+      "kind": "wall_cabinet",
+      "label": "상부장",
+      "outline": [
+        [
+          4600,
+          4150
+        ],
+        [
+          7000,
+          4150
+        ],
+        [
+          7000,
+          4500
+        ],
+        [
+          4600,
+          4500
+        ]
+      ],
+      "front_edge": 0,
+      "bottom": 1450,
+      "height": 750,
+      "height_source": "elevation",
+      "door_count": 4,
+      "finish": "FM-WHITE-01",
+      "room_id": "R-002"
+    }
+  ],
+  "elevations": [
+    {
+      "id": "E-01",
+      "marker_position": [
+        2200,
+        2000
+      ],
+      "view_direction": 90,
+      "matched": true,
+      "wall_ids": [
+        "W-003"
+      ],
+      "floor_to_ceiling": 2350
+    },
+    {
+      "id": "E-02",
+      "marker_position": [
+        5750,
+        2500
+      ],
+      "view_direction": 90,
+      "matched": true,
+      "wall_ids": [
+        "W-003",
+        "W-005"
+      ],
+      "floor_to_ceiling": 2350
+    }
+  ],
+  "cameras": [
+    {
+      "id": "CAM-01",
+      "name": "거실 → 창",
+      "room_id": "R-001",
+      "position": [
+        3900,
+        400,
+        1500
+      ],
+      "target": [
+        1500,
+        4200,
+        1300
+      ],
+      "lens_mm": 18
+    },
+    {
+      "id": "CAM-02",
+      "name": "주방 → 거실",
+      "room_id": "R-002",
+      "position": [
+        6700,
+        500,
+        1500
+      ],
+      "target": [
+        1500,
+        3000,
+        1200
+      ],
+      "lens_mm": 20
+    },
+    {
+      "id": "CAM-03",
+      "name": "현관에서",
+      "position": [
+        6200,
+        200,
+        1500
+      ],
+      "target": [
+        5000,
+        4000,
+        1300
+      ],
+      "lens_mm": 22
+    }
+  ],
+  "render": {
+    "width": 1920,
+    "height": 1080,
+    "engine": "CYCLES",
+    "samples": 256,
+    "lighting_preset": "day",
+    "denoise": true
+  },
+  "warnings": [
+    {
+      "code": "PLAN-041",
+      "level": "warn",
+      "message_ko": "창 WIN-002가 있는 벽의 입면도가 없어 기본값(창대 900mm, 창 윗면 2,100mm)을 사용했습니다. 확인해 주세요.",
+      "ref": "WIN-002"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0",
+  "code": "SOFA-A01",
+  "kind": "furniture",
+  "name_ko": "3인 패브릭 소파",
+  "category": "sofa",
+  "maker": "(예시 메이커)",
+  "model_name": "(예시 모델)",
+  "status": "approved",
+  "created_at": "2026-12-15T10:00:00+09:00",
+  "approved_at": "2026-12-15T10:30:00+09:00",
+  "approved_by": "디자이너1",
+  "dimensions": { "width": 2200, "depth": 950, "height": 820 },
+  "files": {
+    "model": "model.glb",
+    "model_lowpoly": "model_lowpoly.glb",
+    "raw": "raw/attempt-2.glb",
+    "thumbnail": "thumb.png",
+    "sources": ["source/front.jpg", "source/side.jpg", "source/45.jpg"]
+  },
+  "variants": [
+    { "id": "beige", "name_ko": "베이지", "color_hex": "#D8CBB3", "material_slot": "fabric", "default": true },
+    { "id": "charcoal", "name_ko": "차콜", "color_hex": "#3C3C3E", "material_slot": "fabric" }
+  ],
+  "generation": {
+    "provider": "tripo",
+    "mode": "multiview_to_model",
+    "model_version": "(생성 시점의 Tripo 모델 버전)",
+    "attempts": [
+      { "task_id": "example-task-1", "started_at": "2026-12-15T10:01:00+09:00", "result": "rejected", "cost_usd": 0.54, "reject_reason": "다리 형태가 사진과 다름" },
+      { "task_id": "example-task-2", "started_at": "2026-12-15T10:10:00+09:00", "result": "approved", "cost_usd": 0.54 }
+    ]
+  }
+}

@@ -1,0 +1,269 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/teferi90/3dinterior/schemas/scene.schema.json",
+  "title": "장면 명세 (Scene Spec)",
+  "description": "도면에서 읽은 공간 정보와 가구·마감재 지정을 담는 단일 기준 파일. 단위 mm, 평면도 DXF 좌표계(X 오른쪽, Y 위쪽, Z 바닥에서 위). 자세한 설명은 docs/scene-spec.md",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project", "units", "source", "revision", "defaults", "walls", "openings", "rooms", "furniture", "builtins", "elevations", "cameras", "render", "warnings"],
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$", "description": "MAJOR.MINOR. 이 스키마는 1.x" },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
+        "name": { "type": "string", "minLength": 1 },
+        "client": { "type": "string" },
+        "notes": { "type": "string" }
+      }
+    },
+    "units": { "const": "mm" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files", "parser_version", "parsed_at"],
+      "properties": {
+        "files": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "입력 DWG/DXF 파일 이름 (경로 제외)" },
+        "parser_version": { "type": "string" },
+        "parsed_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "revision": { "$ref": "#/$defs/revision" },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ceiling_height", "door_height", "window_sill", "window_head"],
+      "properties": {
+        "ceiling_height": { "$ref": "#/$defs/length" },
+        "door_height": { "$ref": "#/$defs/length" },
+        "window_sill": { "$ref": "#/$defs/length" },
+        "window_head": { "$ref": "#/$defs/length" }
+      }
+    },
+    "walls": { "type": "array", "items": { "$ref": "#/$defs/wall" } },
+    "openings": { "type": "array", "items": { "$ref": "#/$defs/opening" } },
+    "rooms": { "type": "array", "items": { "$ref": "#/$defs/room" } },
+    "furniture": { "type": "array", "items": { "$ref": "#/$defs/furniture" } },
+    "builtins": { "type": "array", "items": { "$ref": "#/$defs/builtin" } },
+    "elevations": { "type": "array", "items": { "$ref": "#/$defs/elevation" } },
+    "cameras": { "type": "array", "items": { "$ref": "#/$defs/camera" } },
+    "render": { "$ref": "#/$defs/render" },
+    "warnings": { "type": "array", "items": { "$ref": "#/$defs/warning" } }
+  },
+  "$defs": {
+    "length": { "type": "number", "exclusiveMinimum": 0, "description": "mm" },
+    "point2": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }], "minItems": 2, "maxItems": 2 },
+    "point3": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }, { "type": "number" }], "minItems": 3, "maxItems": 3 },
+    "polygon": {
+      "type": "array",
+      "minItems": 3,
+      "items": { "$ref": "#/$defs/point2" },
+      "description": "닫힌 다각형. 마지막 점은 첫 점을 반복하지 않는다. 반시계 방향(CCW)으로 저장"
+    },
+    "rotation": { "type": "number", "minimum": -360, "maximum": 360, "description": "Z축 기준 반시계 방향, 도(degree)" },
+    "value_source": {
+      "enum": ["elevation", "plan", "default", "manual"],
+      "description": "값을 어디서 얻었는가. default면 화면에 '기본값 사용' 표시"
+    },
+    "asset_code": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*-[A-Z0-9]+(-[A-Z0-9]+)*$", "description": "라이브러리 코드명. 예: SOFA-A01" },
+    "finish_ref": {
+      "type": "string",
+      "pattern": "^((FL|WL|CL|TL|FM|PT)-[A-Z0-9]+(-[A-Z0-9]+)*|#[0-9A-F]{6})$",
+      "description": "마감재 코드(예: FL-OAK-01, PT-WHITE-01) 또는 페인트 색상 코드(#RRGGBB, 대문자)"
+    },
+    "wall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "outline", "height", "height_source"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^W-[0-9]{3,}$" },
+        "kind": { "enum": ["wall", "partition"], "description": "wall=3D-WALL, partition=3D-WALL-PART" },
+        "outline": { "$ref": "#/$defs/polygon", "description": "벽 두께를 포함한 평면 외곽" },
+        "height": { "$ref": "#/$defs/length", "description": "바닥에서 벽 윗면까지" },
+        "height_source": { "$ref": "#/$defs/value_source" },
+        "finish_overrides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["room_id", "finish"],
+            "properties": {
+              "room_id": { "type": "string", "description": "이 실을 향한 벽면에만 적용" },
+              "finish": { "$ref": "#/$defs/finish_ref" }
+            }
+          }
+        }
+      }
+    },
+    "opening": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "block_name", "wall_id", "center", "rotation", "width", "sill_height", "head_height", "height_source"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^(D|WIN)-[0-9]{3,}$" },
+        "type": { "enum": ["door", "window"] },
+        "block_name": { "type": "string", "description": "DWG 블록 이름 (예: DOOR-SWING-1)" },
+        "wall_id": { "type": "string" },
+        "center": { "$ref": "#/$defs/point2", "description": "벽 중심선 위의 개구부 중심" },
+        "rotation": { "$ref": "#/$defs/rotation" },
+        "width": { "$ref": "#/$defs/length" },
+        "sill_height": { "type": "number", "minimum": 0, "description": "바닥에서 개구부 아랫면. 문은 0" },
+        "head_height": { "$ref": "#/$defs/length", "description": "바닥에서 개구부 윗면" },
+        "height_source": { "$ref": "#/$defs/value_source" },
+        "swing": { "enum": ["left", "right", "double", "sliding", "none"], "description": "문 열림 방향 (문만)" },
+        "asset_code": { "$ref": "#/$defs/asset_code", "description": "문짝·창틀 에셋. 없으면 기본 프리셋" }
+      }
+    },
+    "room": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "outline", "ceiling_height", "ceiling_source", "finishes"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^R-[0-9]{3,}$" },
+        "name": { "type": "string", "minLength": 1, "description": "도면의 실 이름 문자 (예: 거실)" },
+        "outline": { "$ref": "#/$defs/polygon" },
+        "ceiling_height": { "$ref": "#/$defs/length" },
+        "ceiling_source": { "$ref": "#/$defs/value_source" },
+        "ceiling_zones": {
+          "type": "array",
+          "description": "우물천장·단차. 3D-CEIL 영역 + 입면도 높이",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["outline", "height", "height_source"],
+            "properties": {
+              "outline": { "$ref": "#/$defs/polygon" },
+              "height": { "$ref": "#/$defs/length" },
+              "height_source": { "$ref": "#/$defs/value_source" }
+            }
+          }
+        },
+        "finishes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["floor", "wall", "ceiling"],
+          "properties": {
+            "floor": { "$ref": "#/$defs/finish_ref" },
+            "wall": { "$ref": "#/$defs/finish_ref" },
+            "ceiling": { "$ref": "#/$defs/finish_ref" }
+          }
+        },
+        "lighting_preset": { "enum": ["day", "evening", "warm", "cool"], "default": "day" }
+      }
+    },
+    "furniture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "asset_code", "position", "rotation"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^F-[0-9]{3,}$" },
+        "asset_code": { "$ref": "#/$defs/asset_code" },
+        "variant": { "type": "string", "description": "색상 변형 id. 없으면 기본 변형" },
+        "position": { "$ref": "#/$defs/point3", "description": "에셋 바닥면 중심. z는 보통 0" },
+        "rotation": { "$ref": "#/$defs/rotation", "description": "0 = 에셋 정면이 도면 아래쪽(-Y)을 향함" },
+        "room_id": { "type": "string" },
+        "locked": { "type": "boolean", "default": false, "description": "true면 상담 화면에서 교체 불가" }
+      }
+    },
+    "builtin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "label", "outline", "bottom", "height", "height_source", "finish"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^B-[0-9]{3,}$" },
+        "kind": { "enum": ["base_cabinet", "wall_cabinet", "tall_cabinet", "wardrobe", "island", "shelf"], "description": "하부장/상부장/키큰장/붙박이장/아일랜드/선반" },
+        "label": { "type": "string", "description": "도면의 종류 문자 그대로 (예: 하부장)" },
+        "outline": { "$ref": "#/$defs/polygon" },
+        "front_edge": { "type": "integer", "minimum": 0, "description": "outline의 몇 번째 변(i→i+1)이 문짝 면인지" },
+        "bottom": { "type": "number", "minimum": 0, "description": "바닥에서 장 아랫면 (상부장은 보통 1450)" },
+        "height": { "$ref": "#/$defs/length" },
+        "height_source": { "$ref": "#/$defs/value_source" },
+        "door_count": { "type": "integer", "minimum": 0 },
+        "finish": { "$ref": "#/$defs/finish_ref", "description": "문짝 마감 (예: FM-WHITE-01 필름)" },
+        "countertop_finish": { "$ref": "#/$defs/finish_ref" },
+        "room_id": { "type": "string" }
+      }
+    },
+    "elevation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "marker_position", "view_direction", "matched"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^E-[0-9]{2,}$" },
+        "marker_position": { "$ref": "#/$defs/point2" },
+        "view_direction": { "$ref": "#/$defs/rotation", "description": "보는 방향. 0 = +X 방향을 봄" },
+        "matched": { "type": "boolean", "description": "같은 번호의 입면도를 찾았는가" },
+        "wall_ids": { "type": "array", "items": { "type": "string" }, "description": "이 입면도가 보여 주는 벽" },
+        "floor_to_ceiling": { "$ref": "#/$defs/length" }
+      }
+    },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "position", "target", "lens_mm"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^CAM-[0-9]{2,}$" },
+        "name": { "type": "string", "description": "화면 표시 이름 (예: 거실 → 주방)" },
+        "room_id": { "type": "string" },
+        "position": { "$ref": "#/$defs/point3", "description": "z는 보통 1500 (눈높이)" },
+        "target": { "$ref": "#/$defs/point3" },
+        "lens_mm": { "type": "number", "minimum": 10, "maximum": 50, "description": "35mm 환산 초점거리. 실내 투시도는 보통 16~24" },
+        "vertical_correction": { "type": "boolean", "default": true, "description": "수직선이 기울지 않게 (2점 투시)" }
+      }
+    },
+    "render": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "engine", "samples", "lighting_preset"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 320, "maximum": 7680 },
+        "height": { "type": "integer", "minimum": 240, "maximum": 4320 },
+        "engine": { "enum": ["CYCLES", "EEVEE", "WORKBENCH"] },
+        "samples": { "type": "integer", "minimum": 1, "maximum": 8192 },
+        "lighting_preset": { "enum": ["day", "evening", "warm", "cool"] },
+        "denoise": { "type": "boolean", "default": true }
+      }
+    },
+    "warning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "level", "message_ko"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^[A-Z]+-[0-9]{3}$", "description": "예: PLAN-012" },
+        "level": { "enum": ["info", "warn", "error"] },
+        "message_ko": { "type": "string" },
+        "ref": { "type": "string", "description": "관련 객체 id 또는 DXF 핸들" }
+      }
+    },
+    "revision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "created_at", "created_by", "changes"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 0, "description": "0 = 도면에서 처음 만든 장면" },
+        "parent": { "type": ["integer", "null"], "description": "어느 리비전에서 바꿨는가. 0번은 null" },
+        "label": { "type": "string", "description": "사람이 붙인 이름 (예: A안, 고객 2차 요청)" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "created_by": { "type": "string", "description": "plan_parser, 또는 화면 사용자 이름" },
+        "changes": {
+          "type": "array",
+          "description": "parent 대비 바뀐 항목. 비교 이미지 아래 문구의 원본",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["target", "field", "from", "to", "label_ko"],
+            "properties": {
+              "target": { "type": "string", "description": "바뀐 객체 id (예: R-001, F-003)" },
+              "field": { "enum": ["finishes.floor", "finishes.wall", "finishes.ceiling", "asset_code", "variant", "finish", "countertop_finish", "finish_overrides", "lighting_preset"] },
+              "from": { "type": ["string", "null"] },
+              "to": { "type": ["string", "null"] },
+              "label_ko": { "type": "string", "description": "예: 거실 바닥 FL-OAK-01 → FL-GRAY-03" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

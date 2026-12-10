@@ -1,0 +1,228 @@
+{
+  "schema_version": "1.0",
+  "project": {
+    "id": "example-single-room",
+    "name": "예시 1: 방 하나",
+    "notes": "가장 작은 예시. 문 1, 창 1, 가구 없음. 입면도가 없어 높이는 모두 기본값"
+  },
+  "units": "mm",
+  "source": {
+    "files": [
+      "example-single-room.dxf"
+    ],
+    "parser_version": "0.1.0",
+    "parsed_at": "2026-12-10T09:00:00+09:00"
+  },
+  "revision": {
+    "number": 0,
+    "parent": null,
+    "created_at": "2026-12-10T09:00:00+09:00",
+    "created_by": "plan_parser",
+    "changes": []
+  },
+  "defaults": {
+    "ceiling_height": 2400,
+    "door_height": 2100,
+    "window_sill": 900,
+    "window_head": 2100
+  },
+  "walls": [
+    {
+      "id": "W-001",
+      "kind": "wall",
+      "outline": [
+        [
+          -150,
+          -150
+        ],
+        [
+          4150,
+          -150
+        ],
+        [
+          4150,
+          0
+        ],
+        [
+          -150,
+          0
+        ]
+      ],
+      "height": 2400,
+      "height_source": "default"
+    },
+    {
+      "id": "W-002",
+      "kind": "wall",
+      "outline": [
+        [
+          4000,
+          0
+        ],
+        [
+          4150,
+          0
+        ],
+        [
+          4150,
+          3000
+        ],
+        [
+          4000,
+          3000
+        ]
+      ],
+      "height": 2400,
+      "height_source": "default"
+    },
+    {
+      "id": "W-003",
+      "kind": "wall",
+      "outline": [
+        [
+          -150,
+          3000
+        ],
+        [
+          4150,
+          3000
+        ],
+        [
+          4150,
+          3150
+        ],
+        [
+          -150,
+          3150
+        ]
+      ],
+      "height": 2400,
+      "height_source": "default"
+    },
+    {
+      "id": "W-004",
+      "kind": "wall",
+      "outline": [
+        [
+          -150,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3000
+        ],
+        [
+          -150,
+          3000
+        ]
+      ],
+      "height": 2400,
+      "height_source": "default"
+    }
+  ],
+  "openings": [
+    {
+      "id": "D-001",
+      "type": "door",
+      "block_name": "DOOR-SWING-1",
+      "wall_id": "W-001",
+      "center": [
+        1000,
+        -75
+      ],
+      "rotation": 0,
+      "width": 900,
+      "sill_height": 0,
+      "head_height": 2100,
+      "height_source": "default",
+      "swing": "left"
+    },
+    {
+      "id": "WIN-001",
+      "type": "window",
+      "block_name": "WIN-SLIDE-2",
+      "wall_id": "W-003",
+      "center": [
+        2000,
+        3075
+      ],
+      "rotation": 0,
+      "width": 1800,
+      "sill_height": 900,
+      "head_height": 2100,
+      "height_source": "default"
+    }
+  ],
+  "rooms": [
+    {
+      "id": "R-001",
+      "name": "방",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          4000,
+          0
+        ],
+        [
+          4000,
+          3000
+        ],
+        [
+          0,
+          3000
+        ]
+      ],
+      "ceiling_height": 2400,
+      "ceiling_source": "default",
+      "finishes": {
+        "floor": "FL-OAK-01",
+        "wall": "PT-WHITE-01",
+        "ceiling": "PT-WHITE-01"
+      }
+    }
+  ],
+  "furniture": [],
+  "builtins": [],
+  "elevations": [],
+  "cameras": [
+    {
+      "id": "CAM-01",
+      "name": "방 입구에서",
+      "room_id": "R-001",
+      "position": [
+        1000,
+        300,
+        1500
+      ],
+      "target": [
+        3000,
+        2800,
+        1300
+      ],
+      "lens_mm": 20
+    }
+  ],
+  "render": {
+    "width": 1920,
+    "height": 1080,
+    "engine": "CYCLES",
+    "samples": 256,
+    "lighting_preset": "day",
+    "denoise": true
+  },
+  "warnings": [
+    {
+      "code": "PLAN-040",
+      "level": "info",
+      "message_ko": "입면도가 없어 천장고 2,400mm, 문 2,100mm, 창대 900mm 기본값을 사용했습니다.",
+      "ref": "R-001"
+    }
+  ]
+}
