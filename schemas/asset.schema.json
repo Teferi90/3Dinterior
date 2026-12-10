@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/teferi90/3dinterior/schemas/asset.schema.json",
+  "title": "에셋 라이브러리 항목 (asset.json)",
+  "description": "data/library/<kind>/<CODE>/asset.json. 가구·집기(furniture), 마감재(finish), 페인트(paint) 세 종류. 파일 경로는 asset.json이 있는 폴더 기준 상대 경로",
+  "type": "object",
+  "required": ["schema_version", "code", "kind", "name_ko", "status", "created_at"],
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*-[A-Z0-9]+(-[A-Z0-9]+)*$" },
+    "kind": { "enum": ["furniture", "finish", "paint"] },
+    "name_ko": { "type": "string", "minLength": 1, "description": "화면 표시 이름 (예: 3인 패브릭 소파)" },
+    "category": { "type": "string", "description": "sofa, chair, table, bed, lighting, appliance, deco, floor, wall, tile, film 등" },
+    "maker": { "type": "string" },
+    "model_name": { "type": "string" },
+    "status": { "enum": ["draft", "approved", "rejected", "retired"] },
+    "created_at": { "type": "string", "format": "date-time" },
+    "approved_at": { "type": "string", "format": "date-time" },
+    "approved_by": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "notes": { "type": "string", "description": "형태 부정확 등 기록 (PoC 평가용)" },
+
+    "dimensions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "depth", "height"],
+      "description": "가구: 실제 치수 mm. width=정면 가로(X), depth=앞뒤(Y), height=높이(Z)",
+      "properties": {
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "depth": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": { "type": "string", "description": "렌더용 GLB (치수 보정 완료, 원점=바닥면 중심, 정면=-Y)" },
+        "model_lowpoly": { "type": "string", "description": "미리보기용 경량 GLB" },
+        "raw": { "type": "string", "description": "Tripo가 준 원본 GLB (보정 전)" },
+        "thumbnail": { "type": "string" },
+        "sources": { "type": "array", "items": { "type": "string" }, "description": "메이커 원본 사진" },
+        "basecolor": { "type": "string" },
+        "normal": { "type": "string" },
+        "roughness": { "type": "string" }
+      }
+    },
+    "variants": {
+      "type": "array",
+      "description": "같은 형태의 색상 변형",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name_ko"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "name_ko": { "type": "string" },
+          "color_hex": { "type": "string", "pattern": "^#[0-9A-F]{6}$" },
+          "material_slot": { "type": "string", "description": "색을 바꿀 재질 슬롯 이름" },
+          "default": { "type": "boolean" }
+        }
+      }
+    },
+    "finish": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tile_width", "tile_height", "gloss"],
+      "description": "마감재 전용",
+      "properties": {
+        "tile_width": { "type": "number", "exclusiveMinimum": 0, "description": "반복 무늬 1장의 실제 가로 mm" },
+        "tile_height": { "type": "number", "exclusiveMinimum": 0 },
+        "gloss": { "enum": ["glossy", "satin", "matte"] },
+        "grout_mm": { "type": "number", "minimum": 0 },
+        "applies_to": { "type": "array", "items": { "enum": ["floor", "wall", "ceiling", "cabinet", "countertop"] } }
+      }
+    },
+    "paint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["color_hex", "gloss"],
+      "description": "페인트 전용",
+      "properties": {
+        "color_hex": { "type": "string", "pattern": "^#[0-9A-F]{6}$" },
+        "gloss": { "enum": ["glossy", "satin", "matte"] },
+        "maker_color_code": { "type": "string", "description": "예: 메이커 색상 번호" }
+      }
+    },
+    "generation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "가구 생성 기록",
+      "properties": {
+        "provider": { "const": "tripo" },
+        "mode": { "enum": ["image_to_model", "multiview_to_model"] },
+        "model_version": { "type": "string" },
+        "attempts": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["task_id", "started_at", "result"],
+            "properties": {
+              "task_id": { "type": "string" },
+              "started_at": { "type": "string", "format": "date-time" },
+              "result": { "enum": ["success", "failed", "rejected", "approved"] },
+              "cost_usd": { "type": "number", "minimum": 0 },
+              "reject_reason": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    { "if": { "properties": { "kind": { "const": "furniture" } } }, "then": { "required": ["dimensions", "files"] } },
+    { "if": { "properties": { "kind": { "const": "finish" } } }, "then": { "required": ["finish", "files"] } },
+    { "if": { "properties": { "kind": { "const": "paint" } } }, "then": { "required": ["paint"] } }
+  ]
+}

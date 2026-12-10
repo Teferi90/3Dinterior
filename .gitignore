@@ -1,0 +1,50 @@
+# --- 비밀 정보 (절대 커밋 금지) ---
+.env
+.env.*
+!.env.example
+config/settings.toml
+*.key
+
+# --- 작업 데이터 (용량이 커서 Git에 넣지 않음) ---
+data/
+renders/
+*.blend
+*.blend1
+*.blend2
+*.glb
+*.gltf
+*.fbx
+*.obj
+*.usdz
+*.dwg
+*.bak
+# 테스트용 소형 DXF·이미지는 testdata/ 아래만 허용 (testdata/README.md 참고)
+*.dxf
+!testdata/**/*.dxf
+testdata/samples/
+testdata/**/out/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# --- Node (운영 화면 테스트 도구) ---
+node_modules/
+playwright-report/
+test-results/
+
+# --- OS / 편집기 ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

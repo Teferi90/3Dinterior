@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "interior3d"
+version = "0.0.1"
+description = "인테리어 CAD→3D 자동화 파이프라인 (1단계 PoC)"
+requires-python = ">=3.11"
+dependencies = []  # 각 모듈 작업에서 필요한 라이브러리를 추가한다 (CLAUDE.md 참고)
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "jsonschema>=4.21", "ruff>=0.6"]
+
+[project.scripts]
+interior3d = "interior3d.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "live: 실제 Tripo·RunPod를 호출하는 테스트 (돈이 듦, 사람 허락 후 -m live로만 실행)",
+  "slow: 1분 이상 걸리는 테스트",
+]
+addopts = "-m 'not live' --ignore=tests/blender"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
