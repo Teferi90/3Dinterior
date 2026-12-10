@@ -22,6 +22,7 @@
 
 ```python
 lib = Library(root: Path)
+lib.next_code(kind, category) -> str        # 다음 코드명 (예: SOFA-A03)
 lib.add_draft(asset: dict, files: dict[str, Path]) -> Asset      # 파일 복사 + 검증
 lib.approve(code, by: str) / lib.reject(code, reason) / lib.retire(code)
 lib.get(code) -> Asset                     # 없으면 AssetNotFound
@@ -38,6 +39,7 @@ lib.files_for_scene(scene) -> set[Path]     # 장면에 필요한 파일 목록 
 ## 4. 기능 요구사항
 
 - FR-1 코드명 규칙은 스키마 패턴. 같은 코드 중복 등록은 거부 (새 형태면 새 코드)
+- FR-1b 코드명 자동 부여 `next_code`: 분류별 앞부분(sofa→`SOFA`, chair→`CHAIR`, table→`TABLE`, dining_table→`DTABLE`, bed→`BED`, shelf→`SHELF`, lighting→`LAMP`, appliance→`APPL`, deco→`DECO`; 마감재 floor→`FL`, wall→`WL`, ceiling→`CL`, tile→`TL`, film→`FM`; 페인트→`PT`) + 일련번호. 가구는 `A01`…`A99`, `B01`… 순서, 마감재·페인트는 `<앞부분>-<영문 이름 약어 최대 6자, 없으면 GEN>-<2자리>`. 폐기(retired)된 코드도 다시 쓰지 않음. 분류↔앞부분 표는 설정 파일로 바꿀 수 있게. 사람이 코드명을 직접 지정하면 중복만 검사
 - FR-2 `add_draft`는 스키마 검사 후 파일을 폴더로 복사하고 `asset.json`의 파일 경로를 상대 경로로 기록. 검사 실패 시 폴더를 남기지 않음 (원자적: 임시 폴더에 만든 뒤 이름 바꾸기)
 - FR-3 상태 변화: draft → approved | rejected, approved → retired. 그 외는 거부. 장면에서 쓰는 것은 approved만 (`resolve`는 draft도 돌려주되 `is_approved=False` 표시, ④ 미리보기에서 검수용으로 쓰기 위함)
 - FR-4 `similar`: 같은 `category`, 점수 = |Δwidth| + |Δdepth| + 0.5×|Δheight| 작은 순
@@ -52,6 +54,7 @@ lib.files_for_scene(scene) -> set[Path]     # 장면에 필요한 파일 목록 
 `tests/unit/library/`, 임시 폴더 사용. 예시 자료는 `schemas/examples/assets/`.
 
 - AT-1 예시 3종 등록 → `get`으로 같은 내용, 파일이 폴더 안에 있음
+- AT-1b `next_code`: 빈 라이브러리 소파 → `SOFA-A01`, `SOFA-A99`까지 있으면 → `SOFA-B01`, `SOFA-A02`가 retired여도 건너뜀, 동시에 두 번 불러도 서로 다른 코드
 - AT-2 스키마 위반 에셋 등록 시 예외, 폴더에 흔적 없음
 - AT-3 중복 코드 등록 거부
 - AT-4 상태 변화 규칙: 허용된 4가지만 성공, 나머지는 예외

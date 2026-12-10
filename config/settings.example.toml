@@ -22,6 +22,11 @@ monthly_limit_usd = 130
 api_key_env = "TRIPO_API_KEY"
 max_retries_per_asset = 3
 
+[spec_extract]
+enabled = false          # AI 자동 채우기. 켜려면 true + .env의 ANTHROPIC_API_KEY
+model = ""               # 사용할 Claude 모델 id
+api_key_env = "ANTHROPIC_API_KEY"
+
 [runpod]
 api_key_env = "RUNPOD_API_KEY"
 max_job_minutes = 30

@@ -28,7 +28,8 @@ testdata/
   samples/              # 실제 샘플 프로젝트 (Git 제외, 각자 PC에만)
     <project>/
       drawings/*.dwg
-      photos/<CODE>/front.jpg, side.jpg, info.toml
+      photos/<제품폴더>/정면.jpg, 좌측.jpg ...
+      에셋_일괄등록.xlsx
       reference/        # 기존 수작업 투시도, 작업 시간 기록
 ```
 

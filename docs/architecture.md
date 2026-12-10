@@ -21,7 +21,7 @@
 | 모듈 | 읽는 것 | 쓰는 것 | 계약 파일 |
 |---|---|---|---|
 | ① 도면 해석기 | DWG/DXF | `scene.json` (리비전 0) | `schemas/scene.schema.json` |
-| ② 에셋 생성기 | 사진 폴더 + `info.toml` | 에셋 초안 (GLB, 재질 이미지) + 라이브러리 등록 요청 | `schemas/asset.schema.json` |
+| ② 에셋 생성기 | 접수 파일 `intake.json` + 사진 (⑦ 화면·엑셀·AI 자동 채우기로 만듦) | 에셋 초안 (GLB, 재질 이미지) + 라이브러리 등록 요청 | `schemas/asset.schema.json` |
 | ③ 에셋 라이브러리 | 에셋 초안 | `data/library/` + 색인 | `schemas/asset.schema.json` |
 | ④ 장면 조립기 | `scene.json` + 라이브러리 | `.blend`, 렌더 묶음(bundle) | 위 두 스키마 |
 | ⑤ 클라우드 렌더 | 렌더 묶음 | 시점별 PNG + 비용 기록 | `render_job.json` (모듈 5 지시서) |
@@ -47,6 +47,7 @@ interior3d serve      # 운영 화면
 |---|---|
 | 도면 해석, 장면 조립, 마감재 변환, 비교 이미지, 운영 화면 | 사무실 PC (CPU) |
 | 사진→3D 생성 | Tripo API |
+| 제품 정보 AI 자동 채우기 (선택) | Claude API |
 | 미리보기 렌더 (수십 초) | 사무실 PC, Blender EEVEE 또는 Workbench, 저해상도, 경량 에셋 |
 | 최종 투시도 렌더 | RunPod GPU, Blender Cycles |
 
@@ -54,6 +55,7 @@ interior3d serve      # 운영 화면
 
 ```
 data/
+  intake/<intake_id>/          # 에셋 등록 접수 (사진 + intake.json, 3D 생성 전까지)
   library/
     index.sqlite                 # 검색용 색인 (원본은 각 에셋 폴더의 asset.json)
     furniture/<CODE>/asset.json, model.glb, model_lowpoly.glb, thumb.png, source/*.jpg
@@ -102,6 +104,10 @@ monthly_limit_usd = 130
 [tripo]
 api_key_env = "TRIPO_API_KEY"
 max_retries_per_asset = 3
+
+[spec_extract]
+enabled = false          # AI 자동 채우기. 켜려면 true + ANTHROPIC_API_KEY
+model = ""               # 사용할 Claude 모델 id (개발 시점의 공식 문서에서 확인)
 
 [runpod]
 api_key_env = "RUNPOD_API_KEY"

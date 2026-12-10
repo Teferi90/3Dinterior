@@ -17,7 +17,7 @@
 
 - Python 3.11 이상 (Blender 5.2 LTS 내장 Python과 호환되게 작성. 3.12 이상 전용 문법 금지)
 - Blender 5.2 LTS. `bpy`를 import 하는 코드는 `src/interior3d/scene_builder/blender/` 안에만 둔다
-- 주요 라이브러리: ezdxf, jsonschema, pydantic v2, Pillow, rembg, trimesh, httpx, FastAPI, pytest
+- 주요 라이브러리: ezdxf, jsonschema, pydantic v2, Pillow, rembg, trimesh, openpyxl, httpx, FastAPI, pytest
 - 문서, 화면 문구, 경고 메시지(사용자에게 보이는 것)는 한국어. 코드 식별자와 커밋 메시지는 영어
 
 ## 폴더 구조
@@ -65,7 +65,7 @@ ruff check . && ruff format --check .             # 린트
 - 단위: 장면 명세와 모든 모듈 내부 계산은 mm. Blender로 넘길 때만 m로 바꾼다 (`mm / 1000`). 변환은 `scene_builder` 한 곳에서만
 - 좌표계: 평면도 DXF의 원점과 축을 그대로 쓴다. X=도면 오른쪽, Y=도면 위쪽, Z=바닥에서 위로. 회전은 도(degree), Z축 기준 반시계 방향
 - 모든 객체는 장면 명세의 `id`를 Blender 객체 이름으로 그대로 쓴다 (테스트와 화면이 이 이름으로 찾는다)
-- 외부 서비스 호출(Tripo, RunPod)은 반드시 각 모듈의 클라이언트 클래스 하나를 거치고, 테스트에서는 가짜(fake) 클라이언트로 바꿀 수 있게 만든다
+- 외부 서비스 호출(Tripo, RunPod, Claude API)은 반드시 각 모듈의 클라이언트 클래스 하나를 거치고, 테스트에서는 가짜(fake) 클라이언트로 바꿀 수 있게 만든다
 - 돈이 드는 호출은 전부 `common.cost_guard`를 거친다. 월 누적 $100 넘으면 경고, $130 이상이면 새 호출을 막는다 (설정값)
 - 사용자에게 보이는 경고는 `{code, level, message_ko, ref}` 형식. 코드 목록은 각 모듈 지시서에 있다
 - 함수에 타입 힌트를 단다. 공개 함수에는 한 줄 이상 docstring
@@ -88,6 +88,7 @@ ruff check . && ruff format --check .             # 린트
 - `pytest -m live` 테스트를 사람 허락 없이 실행하지 말 것 (돈이 듦)
 - 테스트를 통과시키려고 테스트를 지우거나 건너뛰게(skip) 바꾸지 말 것
 - 도면에 없는 벽·문·창을 추측해서 만들지 말 것. 모르면 경고를 남긴다
+- 디자이너에게 설정 파일(TOML, JSON)을 직접 편집하게 만들지 말 것. 사람이 넣는 정보는 운영 화면이나 엑셀 양식으로 받는다
 - 상담용 화면에서 벽·문·창·치수를 바꿀 수 있게 만들지 말 것 (디자이너만 도면에서 수정)
 
 ## 완료 보고 형식
