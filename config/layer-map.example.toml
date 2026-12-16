@@ -1,0 +1,88 @@
+# 레이어 대응표: DWG 레이어 이름 → 3D 용도
+# docs/layer-rules.md의 "레이어 대응표"와 같은 내용입니다.
+# - 비교는 대소문자 무시, 앞뒤 공백 무시, 가운데 연속 공백은 하나로 봅니다 ("I-BATH   화장실" = "i-bath 화장실")
+# - 디자이너가 이 파일을 편집하지 않습니다. 개발자가 관리하고, 이후 운영 화면(⑦)에서 관리합니다
+# - 실제 사용 파일은 config/layer-map.toml (없으면 이 예시 파일을 기본값으로 씀)
+# - confirmed = 실제 도면에서 확인된 이름, assumed = 회사 레이어 표 이름만 보고 추정
+
+[roles.wall]
+desc = "기존 벽·기둥"
+confirmed = ["wall"]
+assumed = ["A wall"]
+
+[roles.partition]
+desc = "새로 세우는 벽(가벽)"
+confirmed = ["목공"]
+assumed = ["i wall"]
+ignore_linetypes = ["HIDDEN"]   # 숨은선은 용도 확인 전까지 세우지 않음 (PLAN-003)
+
+[roles.wall_hatch]
+desc = "벽 빗금·기둥 채움 (벽 판별 보조)"
+confirmed = ["해치", "AREA-HAT"]
+assumed = []
+
+[roles.window]
+desc = "창"
+confirmed = ["wid"]
+assumed = ["A win"]
+
+[roles.door]
+desc = "평면 문 (문짝 선 + 열림 호)"
+confirmed = ["F-DOOR"]
+assumed = ["A door", "i door"]
+
+[roles.furniture]
+desc = "가구"
+confirmed = ["FUR"]
+assumed = ["i FUR", "A FUR"]
+
+[roles.sanitary]
+desc = "위생도기"
+confirmed = ["I-BATH 화장실"]
+assumed = ["A toilet"]
+
+[roles.aircon]
+desc = "천장형 에어컨"
+confirmed = ["ac"]
+assumed = ["AC"]
+
+[roles.label_text]
+desc = "가구 이름·치수, 천장고 등 문자"
+confirmed = ["TEXT"]
+assumed = ["i FUR text", "A text"]
+
+[roles.elevation]
+desc = "입면도 선 (배치 공간)"
+confirmed = ["입면선"]
+assumed = ["i ele", "i ele fur", "i ele text"]
+
+[roles.floor_finish]
+desc = "바닥재 영역 (레이어 이름 뒤쪽 = 바닥재 종류)"
+confirmed = []
+assumed = ["i tile", "i 마루", "i 데코타일", "i 마감선"]
+
+[roles.ceiling_zone]
+desc = "우물천장·보·천장선"
+confirmed = []
+assumed = ["c line 우물", "c line 하리", "c line"]
+
+[roles.lighting]
+desc = "조명"
+confirmed = []                  # 도면 1의 "조명" 레이어는 비어 있었음
+assumed = ["조명", "c 조명"]
+
+[roles.sheet_frame]
+desc = "도면틀 (배치 공간 시트 구분)"
+confirmed = ["0.도면틀"]
+assumed = []
+
+[ignore]
+layers = ["0", "Defpoints", "DIM", "+-+", "7", "9", "_WAL", "SS_F_Fur",
+          "c-door", "c door", "전기", "c 전기", "설비", "f 설비", "f 설비line",
+          "F text", "ac line"]
+
+[sheet_titles]
+plan = ["평면도"]
+ceiling = ["천장도"]
+elevation = ["입면도"]
+survey = ["실측 평면도", "실측평면도"]

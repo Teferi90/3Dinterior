@@ -4,6 +4,7 @@
 [defaults]
 ceiling_height_mm = 2400
 door_height_mm = 2100
+furniture_height_mm = 750   # 가구 치수 문자에 높이가 없을 때 (W*D만 있을 때)
 window_sill_mm = 900
 window_head_mm = 2100
 eye_height_mm = 1500
@@ -38,5 +39,8 @@ max_job_minutes = 30
 
 [paths]
 data_dir = "data"
+dwg_converter = "oda"    # DWG→DXF 변환기: "oda" (ODA File Converter) 또는 "libredwg" (dwg2dxf)
 oda_converter = ""       # ODA File Converter 실행 파일 경로. 비우면 PATH에서 찾음
+libredwg_dwg2dxf = ""    # LibreDWG dwg2dxf 실행 파일 경로. 비우면 PATH에서 찾음
+layer_map = "config/layer-map.toml"   # 레이어 대응표. 없으면 config/layer-map.example.toml
 blender_bin = ""         # 비우면 BLENDER_BIN 환경변수 또는 PATH의 blender

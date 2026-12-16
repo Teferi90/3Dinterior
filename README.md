@@ -13,7 +13,7 @@
 | [docs/roadmap.md](docs/roadmap.md) | 모듈 개발 순서, 주차별 일정, 각 단계에서 사람이 확인할 것 | 모두 |
 | [docs/architecture.md](docs/architecture.md) | 전체 구조, 모듈 사이의 데이터 흐름, 저장 위치 | 개발 |
 | [docs/scene-spec.md](docs/scene-spec.md) | 모든 모듈이 공유하는 "장면 명세" 파일 설명 | 개발 |
-| [docs/layer-rules.md](docs/layer-rules.md) | 디자이너가 DWG를 그릴 때 지킬 레이어 규칙 | 디자이너 |
+| [docs/layer-rules.md](docs/layer-rules.md) | 시스템이 회사 DWG를 그대로 읽는 방법 (레이어 대응표, 도면 구조) | 개발자, 디자인 책임자 |
 | [docs/testing.md](docs/testing.md) | 테스트 방식과 테스트 자료 폴더 구조 | 개발 |
 | [docs/modules/](docs/modules/) | 모듈 8개의 작업 지시서 (테스트 통과 조건 포함) | Claude Code |
 
@@ -31,7 +31,7 @@
 ## 확정된 기술 선택
 
 - 3D 프로그램: Blender 5.2 LTS + Python (렌더는 Cycles)
-- 도면 읽기: ODA File Converter(DWG→DXF) + ezdxf
+- 도면 읽기: ODA File Converter 또는 LibreDWG(DWG→DXF) + ezdxf
 - 사진→3D: Tripo API 단일 (Meshy 사용 안 함, Hunyuan3D 사용 금지)
 - 렌더 GPU: RunPod 클라우드
 - 결과물: 투시도(PoC는 가로 1920px로 시작) + 나란히 비교 이미지

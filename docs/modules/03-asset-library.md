@@ -30,6 +30,7 @@ lib.resolve(code, variant=None) -> Resolved  # 렌더용·미리보기용 경로
 lib.search(kind=None, category=None, text=None, status="approved") -> list[Asset]
 lib.similar(code, limit=20) -> list[Asset]  # 같은 분류, 치수 차이 작은 순
 lib.fits(code, footprint_mm: tuple[w, d], margin_mm=0) -> bool
+lib.suggest(label: str, size_mm: tuple[w, d, h] | None, limit=10) -> list[Asset]  # 도면 이름 문자·크기로 추천 (⑦ D-1b)
 lib.reindex() / lib.verify() -> list[Problem]
 lib.files_for_scene(scene) -> set[Path]     # 장면에 필요한 파일 목록 (⑤가 업로드)
 ```
@@ -48,6 +49,7 @@ lib.files_for_scene(scene) -> set[Path]     # 장면에 필요한 파일 목록 
 - FR-7 `verify`: 파일 누락, 스키마 위반, 색인과 폴더 불일치를 찾아 목록으로 돌려줌
 - FR-8 동시성: 운영 화면과 명령줄이 동시에 써도 깨지지 않게 파일 잠금 사용 (PoC는 사용자 1~2명)
 - FR-9 기본 마감 `FL-DEFAULT`, `PT-WHITE-01`과 회색 상자 가구 `BOX-GRAY`를 `library init` 때 자동 등록
+- FR-10 `suggest`: 도면 이름 문자(예: `책장`, `냉장고`)를 에셋 이름·분류·별칭과 비교하고(분류 별칭표는 설정 파일, 예: 책장→shelf, 냉장고→appliance), 크기를 주면 W·D·H 차이가 작은 순으로 정렬. 승인된 에셋만. AI 호출 없음
 
 ## 5. 자동 테스트 통과 조건 (AT)
 

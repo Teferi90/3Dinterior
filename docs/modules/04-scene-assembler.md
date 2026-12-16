@@ -49,7 +49,8 @@
 - FR-12 `Library.resolve`로 경로를 얻어 GLB 가져오기. 같은 코드가 여러 번 나오면 한 번만 가져와 인스턴스로 배치(용량 절약)
 - FR-13 위치·회전: 장면 명세의 `position`, `rotation` 그대로 (에셋은 이미 원점=바닥면 중심, 정면=-Y로 정리되어 있음)
 - FR-14 색상 변형: 변형의 `material_slot` 재질의 기본색을 `color_hex`로 바꾼 재질 사본 사용 (원본 에셋 재질은 바꾸지 않음)
-- FR-15 라이브러리에 없거나 draft인 코드: 최종 모드에서는 회색 상자(`BOX-GRAY`, 크기는 알 수 없으면 500mm 정육면체) + 경고 `SCENE-010`, 미리보기 모드에서는 draft도 사용
+- FR-15 `asset_code`가 없거나(해석 직후 가구), 라이브러리에 없거나 draft인 코드: 최종 모드에서는 회색 상자(`BOX-GRAY`) + 경고 `SCENE-010`, 미리보기 모드에서는 draft도 사용. 상자 크기는 가구의 `size`(W, D, H), 없으면 500mm 정육면체. 화면 이름표에 `label`(예: 책장)을 씀
+- FR-15b `mount: ceiling` 가구(천장형 에어컨 등)는 윗면을 그 실의 천장 아랫면에 붙인다
 
 재질
 - FR-16 마감재: basecolor/normal/roughness 이미지로 Principled BSDF. 무늬 크기는 실제 크기 기준(객체 좌표 또는 UV를 m 단위로 맞추고 `tile_width/height`로 배율). 1m 바닥에 600mm 타일이면 1.67장이 보여야 함
