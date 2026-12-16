@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "project": {
     "id": "example-single-room",
     "name": "예시 1: 방 하나",
@@ -188,7 +188,25 @@
       }
     }
   ],
-  "furniture": [],
+  "furniture": [
+    {
+      "id": "F-001",
+      "label": "책장",
+      "size": [
+        1200,
+        300,
+        2000
+      ],
+      "size_source": "plan",
+      "position": [
+        2000,
+        2700,
+        0
+      ],
+      "rotation": 0,
+      "room_id": "R-001"
+    }
+  ],
   "builtins": [],
   "elevations": [],
   "cameras": [

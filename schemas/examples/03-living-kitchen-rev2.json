@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "project": {
     "id": "example-living-kitchen",
     "name": "예시 2: 거실+주방",
