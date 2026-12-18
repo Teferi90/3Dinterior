@@ -39,7 +39,7 @@ confirmed = ["door"]
 assumed = []
 
 [roles.ceiling_marks]
-desc = "천장도 표시선: 닫힌 외곽 + 안의 +숫자 = 우물천장 영역 (추정 Q5, Q10)"
+desc = "천장도 표시선: 닫힌 외곽 + 안의 +숫자 = 우물천장 영역 (추정 Q5, Q11)"
 confirmed = ["c-door"]
 assumed = ["c door", "c line 우물"]
 
@@ -69,16 +69,16 @@ confirmed = ["화장실 마감선"]
 assumed = ["i 마감선"]
 
 [roles.floor_pattern]
-desc = "바닥 무늬(타일·석재 줄눈). 패턴도 시트에서만 켜짐 (Q8)"
+desc = "바닥 무늬(타일·석재 줄눈). 패턴도 시트에서만 켜짐 (Q9)"
 confirmed = ["tile"]
 assumed = ["i tile", "i 마루", "i 데코타일"]
 
 [roles.wallpaper_marks]
-desc = "도배마감 시트의 벽면 색 선 (배치 공간). 색 → 제품은 범례로 (Q9)"
+desc = "도배마감 시트의 벽면 색 선 (배치 공간). 색 → 제품은 범례로 (Q10)"
 confirmed = ["82"]
 assumed = []
 paper_space_only = true
-fill_layers = ["AREA-HAT"]     # 도배마감 시트 안의 색 채움 = 방 전체 (추정 Q9)
+fill_layers = ["AREA-HAT"]     # 도배마감 시트 안의 색 채움 = 방 전체 (추정 Q10)
 
 [roles.aircon]
 desc = "에어컨 (블록 크기로 천장형 1way·4way 구분, 크기 표는 settings의 aircon_kind_by_size)"
@@ -86,7 +86,7 @@ confirmed = ["ac"]
 assumed = ["AC"]
 
 [roles.lighting]
-desc = "조명 블록 (Q11)"
+desc = "조명 블록 (Q12)"
 confirmed = ["조명"]
 assumed = ["c 조명"]
 
@@ -131,9 +131,9 @@ detail = ["확대평면도", "확대 평면도", "상세도"]
 
 [text_patterns]
 # 정규식. 값은 mm로 바꿔 씀
-ceiling_height = ['^\s*ch\s*[:：]?\s*(\d{4})', '천장\s*h\s*(\d{3})']   # 3자리는 cm로 보고 ×10 (Q10)
-ceiling_offset = ['^\s*\+\s*(\d{2,4})\s*$']                            # 우물천장 높이 차 (Q10)
-furniture_dims = ['(\d{2,5})\s*\*\s*(\d{2,5})(?:\s*\*\s*(\d{2,5}))?']   # 문자 없음 = W*D(*H) (Q12)
+ceiling_height = ['^\s*ch\s*[:：]?\s*(\d{4})', '천장\s*h\s*(\d{3})']   # 3자리는 cm로 보고 ×10 (Q11)
+ceiling_offset = ['^\s*\+\s*(\d{2,4})\s*$']                            # 우물천장 높이 차 (Q11)
+furniture_dims = ['(\d{2,5})\s*\*\s*(\d{2,5})(?:\s*\*\s*(\d{2,5}))?']   # 문자 없음 = W*D(*H) (Q8)
 furniture_dims_lettered = ['([wdhWDH])\s*(\d{2,5})']                  # w595*h1927*d590
 area = ['(㎡|m²|py)']
 
