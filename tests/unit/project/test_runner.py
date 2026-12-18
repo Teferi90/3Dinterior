@@ -99,6 +99,22 @@ def test_at08_reupload_marks_outdated(pm: ProjectManager, fake: FakeModules, dra
     ]
 
 
+def test_reparse_passes_previous_scene(pm: ProjectManager, fake: FakeModules, drawing: Path) -> None:
+    """도면을 다시 해석할 때 지금 장면(상담 변경 포함)을 ①에 넘김 (① AT-16 재적용 연결)."""
+    pid = _new(pm, drawing)
+    run_to_review(pm, pid)
+    assert fake.previous is None
+    n = pm.apply_changes(
+        pid, 0, [{"target": "R-001", "field": "finishes.floor", "to": "FL-GRAY-03"}], by="상담실"
+    )
+    drawing.write_bytes(b"AC1032 v2")
+    pm.add_source(pid, drawing, by="디자이너1")
+    pm.run(pid)
+    assert fake.previous is not None
+    assert fake.previous["revision"]["number"] == n
+    assert next(r for r in fake.previous["rooms"] if r["id"] == "R-001")["finishes"]["floor"] == "FL-GRAY-03"
+
+
 def test_at09_finish_change_keeps_cameras(pm: ProjectManager, fake: FakeModules, drawing: Path) -> None:
     """AT-9 마감재만 바꾼 새 버전 → cameras done 유지, assemble 이후 outdated."""
     pid = _new(pm, drawing)

@@ -80,9 +80,13 @@ class FakeModules:
         self.calls: dict[str, int] = {"parse": 0, "assemble": 0, "preview": 0, "render": 0}
         self.render_calls: list[str] = []
         self.fail: set[str] = set()
+        self.previous: dict[str, Any] | None = None
 
-    def parse(self, source: Path, *, project_id: str, project_name: str) -> dict[str, Any]:
+    def parse(
+        self, source: Path, *, project_id: str, project_name: str, previous: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         self.calls["parse"] += 1
+        self.previous = previous
         if "parse" in self.fail:
             raise StageError("가짜 도면 읽기 실패")
         return copy.deepcopy(self.scene)
