@@ -29,7 +29,7 @@ def _validator(name: str) -> Draft202012Validator:
 
 
 def _signed_area(poly: list[list[float]]) -> float:
-    return sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1])) / 2
+    return sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1], strict=False)) / 2
 
 
 def test_examples_exist() -> None:
@@ -79,7 +79,8 @@ def test_scene_example_is_consistent(path: Path) -> None:
         assert _signed_area(poly) > 0, f"다각형은 반시계 방향이어야 함: {poly}"
 
     rev = s["revision"]
-    if rev["number"] == 0:
+    if rev["number"] == 0 or rev.get("parent") is None:
+        # 도면에서 만든 장면 (리비전 0 또는 다시 해석한 장면, 1.3)
         assert rev.get("parent") is None and rev["changes"] == []
     else:
         assert rev["parent"] is not None and rev["parent"] < rev["number"]
@@ -91,8 +92,15 @@ def test_scene_example_is_consistent(path: Path) -> None:
 
 PROJECT_EXAMPLES = sorted((SCHEMAS / "examples" / "projects").glob("*.json"))
 STAGE_ORDER = [
-    "upload", "parse", "review_warnings", "assets", "cameras",
-    "assemble", "preview", "render", "review_result",
+    "upload",
+    "parse",
+    "review_warnings",
+    "assets",
+    "cameras",
+    "assemble",
+    "preview",
+    "render",
+    "review_result",
 ]
 
 
