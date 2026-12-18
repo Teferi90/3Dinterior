@@ -79,7 +79,8 @@ def test_scene_example_is_consistent(path: Path) -> None:
         assert _signed_area(poly) > 0, f"다각형은 반시계 방향이어야 함: {poly}"
 
     rev = s["revision"]
-    if rev["number"] == 0:
+    if rev["number"] == 0 or rev.get("parent") is None:
+        # 도면에서 만든 장면 (리비전 0 또는 다시 해석한 장면, 1.3)
         assert rev.get("parent") is None and rev["changes"] == []
     else:
         assert rev["parent"] is not None and rev["parent"] < rev["number"]

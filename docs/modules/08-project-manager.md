@@ -68,7 +68,7 @@ nl.propose(pid, text, base_revision) -> Proposal    # 적용하지 않음
 - FR-1 `project.json`은 이 모듈만 쓴다. 쓰기는 임시 파일에 쓴 뒤 이름 바꾸기(원자적), 프로젝트별 파일 잠금
 - FR-2 모든 변화(도면 등록, 단계 시작·끝·실패, 사람 확인, 새 버전, 결과물, 되돌리기, 내보내기)를 `events.jsonl`에 `{at, by, type, stage?, revision?, detail_ko}`로 추가
 - FR-3 원본 도면은 `input/S-NNN_<원래 이름>`으로 보관하고 원래 이름을 장부에 남긴다. 같은 이름으로 다시 올려도 새 `source_id`
-- FR-4 새 버전마다 `assets_used`(코드, 변형, 에셋 해시, 쓰는 객체)와 `design`(실·부위별 마감, 조명, 해상도, 카메라)을 장면 명세에서 계산해 기록
+- FR-4 새 버전마다 `assets_used`(코드, 변형, 에셋 해시, 쓰는 객체. 대상은 가구·문·창의 에셋 코드와, `#RRGGBB`를 뺀 모든 마감 코드: 실 바닥·벽·천장, 벽면 `finish_overrides`, 붙박이 문짝·상판)와 `design`(실·부위별 마감, 조명, 해상도, 카메라)을 장면 명세에서 계산해 기록
 - FR-5 결과물마다 `outputs`에 버전·시점·크기·작업 id·비용을 기록. ⑤⑥이 결과를 돌려주면 이 모듈이 등록
 
 단계 관리
@@ -76,7 +76,7 @@ nl.propose(pid, text, base_revision) -> Proposal    # 적용하지 않음
 - FR-7 단계가 끝나면 자동 검사(3장 표)를 돌리고 결과를 `checks`에 저장. 하나라도 실패면 `failed` + `error_ko` + `next_action_ko`, 그 자리에서 멈춤
 - FR-8 사람 확인 단계(`review_warnings`, `cameras`, `review_result`)에 닿으면 `needs_human`으로 두고 멈춤. `confirm`으로만 넘어감
 - FR-9 앞 단계 입력이 바뀌면 뒤 단계를 모두 `outdated`로: 도면 다시 올림 → `parse`부터, 새 버전(상담·자연어) → `assets`부터(마감·가구만 바뀌었으면 `cameras`는 유지하고 `assemble`부터), 에셋 해시 변경 → `assets`부터
-- FR-10 `render`는 카메라별로 상태를 둔다. 다시 실행하면 실패하거나 바뀐 카메라만 렌더
+- FR-10 `render`는 카메라별로 상태를 둔다. 다시 실행하면 실패하거나 바뀐 카메라만 렌더 (장부 `stages[].cameras`, project 스키마 1.1)
 - FR-11 단계 실행 중 프로그램이 꺼졌다 켜지면 `running`이 남은 단계를 `failed`("중간에 멈췄습니다")로 바꾸고 그 단계부터 다시 실행할 수 있게 함
 - FR-12 재시도 횟수(`attempts`)를 기록. 같은 단계 3회 연속 실패면 `next_action_ko`에 "관리자에게 문의" 안내
 - FR-13 `status`의 안내 문구는 비개발자가 읽고 바로 행동할 수 있는 한국어 한 문장

@@ -21,7 +21,7 @@ from shapely.geometry import LinearRing
 
 from interior3d.common.settings import REPO_ROOT
 
-SCHEMA_VERSION = "1.2"
+SCHEMA_VERSION = "1.3"
 SCHEMA_DIR = REPO_ROOT / "schemas"
 
 Num = int | float
@@ -448,9 +448,10 @@ def validate_semantics(
                 add("unknown_asset", f"{obj['id']}의 에셋 {code}가 라이브러리에 없습니다.", obj["id"])
 
     rev = s.get("revision", {})
-    if rev.get("number") == 0:
+    if rev.get("number") == 0 or (rev and rev.get("parent") is None):
+        # 도면에서 만든 장면 (리비전 0 또는 다시 해석한 장면, scene-spec 1.3)
         if rev.get("parent") is not None or rev.get("changes"):
-            add("revision", "리비전 0은 parent가 없고 changes가 비어 있어야 합니다.")
+            add("revision", "도면에서 만든 장면(리비전 0)은 parent가 없고 changes가 비어 있어야 합니다.")
     elif rev:
         parent = rev.get("parent")
         if parent is None or parent >= rev["number"]:

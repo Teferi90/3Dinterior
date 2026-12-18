@@ -165,3 +165,12 @@ def test_save_refuses_invalid(tmp_path: Path) -> None:
     with pytest.raises(SceneValidationError):
         save_scene(s, tmp_path / "x.json")
     assert not (tmp_path / "x.json").exists()
+
+
+def test_reparsed_root_revision_is_valid() -> None:
+    """scene-spec 1.3: 다시 해석한 장면은 번호를 이어 받고 parent null + changes 없음."""
+    s = _base()
+    s["revision"]["number"] = 5
+    assert validate_semantics(s) == []
+    s["revision"]["changes"] = _rev2()["revision"]["changes"]
+    assert {i.rule for i in validate_semantics(s)} == {"revision"}
