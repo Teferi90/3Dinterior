@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "project", "units", "source", "revision", "defaults", "walls", "openings", "rooms", "furniture", "builtins", "elevations", "cameras", "render", "warnings"],
   "properties": {
-    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$", "description": "MAJOR.MINOR. 이 스키마는 1.x (1.1: 회사 도면 그대로 읽기 반영)" },
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$", "description": "MAJOR.MINOR. 이 스키마는 1.x (1.1: 회사 도면 그대로 읽기, 1.2: 조명·마감 메모)" },
     "project": {
       "type": "object",
       "additionalProperties": false,
@@ -48,6 +48,7 @@
     "furniture": { "type": "array", "items": { "$ref": "#/$defs/furniture" } },
     "builtins": { "type": "array", "items": { "$ref": "#/$defs/builtin" } },
     "elevations": { "type": "array", "items": { "$ref": "#/$defs/elevation" } },
+    "lights": { "type": "array", "items": { "$ref": "#/$defs/light" }, "description": "도면의 조명 위치 (1.2). 없으면 ④가 실마다 기본 조명" },
     "cameras": { "type": "array", "items": { "$ref": "#/$defs/camera" } },
     "render": { "$ref": "#/$defs/render" },
     "warnings": { "type": "array", "items": { "$ref": "#/$defs/warning" } }
@@ -150,7 +151,25 @@
             "ceiling": { "$ref": "#/$defs/finish_ref" }
           }
         },
-        "lighting_preset": { "enum": ["day", "evening", "warm", "cool"], "default": "day" }
+        "lighting_preset": { "enum": ["day", "evening", "warm", "cool"], "default": "day" },
+        "finish_notes": {
+          "type": "array",
+          "description": "도면에서 읽은 마감 메모 (1.2). 도배마감 시트의 벽지 제품 문자, 패턴도의 타일 무늬, 입면 마감 문자 등. finishes를 바꾸지 않고, ⑦에서 사람이 라이브러리 마감재로 연결할 때 참고",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["surface", "label", "source"],
+            "properties": {
+              "surface": { "enum": ["floor", "wall", "ceiling", "builtin"] },
+              "wall_id": { "type": "string", "description": "특정 벽면에만 해당할 때 (그 실을 향한 면)" },
+              "builtin_id": { "type": "string" },
+              "label": { "type": "string", "minLength": 1, "description": "도면 문자 그대로 (예: 개나리 99128-5, 타일 600×600 추정)" },
+              "color_hex": { "type": "string", "pattern": "^#[0-9A-F]{6}$", "description": "도배마감 시트의 표시 색 (구분용, 실제 색 아님)" },
+              "tile_mm": { "type": "array", "prefixItems": [{ "$ref": "#/$defs/length" }, { "$ref": "#/$defs/length" }], "minItems": 2, "maxItems": 2, "description": "바닥 줄눈 간격에서 추정한 타일 크기" },
+              "source": { "enum": ["wallpaper_sheet", "floor_pattern", "elevation_text", "plan_text"] }
+            }
+          }
+        }
       }
     },
     "furniture": {
@@ -192,6 +211,7 @@
         "door_count": { "type": "integer", "minimum": 0 },
         "finish": { "$ref": "#/$defs/finish_ref", "description": "문짝 마감 (예: FM-WHITE-01 필름)" },
         "countertop_finish": { "$ref": "#/$defs/finish_ref" },
+        "symbol": { "enum": ["single_diagonal", "cross", "hidden_outline", "none"], "description": "도면 외곽 안 기호 (1.2). 종류 판단 근거" },
         "room_id": { "type": "string" }
       }
     },
@@ -210,6 +230,22 @@
         "matched": { "type": "boolean", "description": "평면의 벽과 짝지었는가" },
         "wall_ids": { "type": "array", "items": { "type": "string" }, "description": "이 입면도가 보여 주는 벽" },
         "floor_to_ceiling": { "$ref": "#/$defs/length" }
+      }
+    },
+    "light": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "position"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^L-[0-9]{3,}$" },
+        "kind": { "enum": ["downlight", "ceiling_light", "pendant", "wall_light", "line_light", "other"], "description": "블록 크기·모양으로 분류" },
+        "position": { "$ref": "#/$defs/point3", "description": "z는 천장 아랫면(천장 조명) 또는 설치 높이" },
+        "size_mm": { "type": "array", "prefixItems": [{ "$ref": "#/$defs/length" }, { "$ref": "#/$defs/length" }], "minItems": 2, "maxItems": 2 },
+        "room_id": { "type": "string" },
+        "schedule_code": { "type": "string", "description": "조명 기호표 기호 (예: L1). 대응을 못 찾으면 없음" },
+        "label": { "type": "string", "description": "기호표 제품명" },
+        "color_temp_k": { "type": "integer", "minimum": 1500, "maximum": 10000 },
+        "watt": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "camera": {

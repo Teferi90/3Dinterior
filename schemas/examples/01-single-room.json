@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "project": {
     "id": "example-single-room",
     "name": "예시 1: 방 하나",
@@ -185,7 +185,16 @@
         "floor": "FL-OAK-01",
         "wall": "PT-WHITE-01",
         "ceiling": "PT-WHITE-01"
-      }
+      },
+      "finish_notes": [
+        {
+          "surface": "wall",
+          "wall_id": "W-001",
+          "label": "개나리 99128-5",
+          "color_hex": "#FFFF00",
+          "source": "wallpaper_sheet"
+        }
+      ]
     }
   ],
   "furniture": [
@@ -209,6 +218,25 @@
   ],
   "builtins": [],
   "elevations": [],
+  "lights": [
+    {
+      "id": "L-001",
+      "kind": "downlight",
+      "position": [
+        2000,
+        1500,
+        2400
+      ],
+      "size_mm": [
+        124,
+        124
+      ],
+      "room_id": "R-001",
+      "schedule_code": "L1",
+      "color_temp_k": 3000,
+      "watt": 15
+    }
+  ],
   "cameras": [
     {
       "id": "CAM-01",
