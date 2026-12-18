@@ -13,6 +13,7 @@ dependencies = [  # 각 모듈 작업에서 필요한 라이브러리를 추가�
   "filelock>=3.13",
   "ezdxf>=1.3,<2",
   "shapely>=2.0,<3",
+  "Pillow>=10",
 ]
 
 [project.optional-dependencies]
@@ -33,7 +34,7 @@ markers = [
   "live: 실제 Tripo·RunPod를 호출하는 테스트 (돈이 듦, 사람 허락 후 -m live로만 실행)",
   "slow: 1분 이상 걸리는 테스트",
 ]
-addopts = "-m 'not live' --ignore=tests/blender --import-mode=importlib"
+addopts = "-m 'not live' --ignore=tests/blender"
 
 [tool.ruff]
 line-length = 110
