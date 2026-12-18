@@ -1,0 +1,144 @@
+# 레이어 대응표: DWG 레이어 이름 → 3D 용도 (도면 읽기 규칙 v0.5)
+# docs/layer-rules.md의 "레이어 대응표"와 같은 내용입니다.
+# - 비교는 대소문자 무시, 앞뒤 공백 무시, 가운데 연속 공백은 하나로 봅니다 ("I-BATH   화장실" = "i-bath 화장실")
+# - 디자이너가 이 파일을 편집하지 않습니다. 개발자가 관리하고, 이후 운영 화면(⑦)에서 관리합니다
+# - 실제 사용 파일은 config/layer-map.toml (없으면 이 예시 파일을 기본값으로 씀)
+# - confirmed = 실제 도면(사무실, 주거)에서 확인된 이름, assumed = 회사 레이어 표 이름(실제 도면에서는 안 쓰임)
+# - 주석의 Qn은 디자이너 최종 확인 질문 번호 (docs/layer-rules.md)
+
+[roles.wall]
+desc = "기존 벽·기둥"
+confirmed = ["wall", "_WAL"]
+assumed = ["A wall"]
+ignore_linetypes_on = { "_WAL" = ["HIDDEN"] }   # _WAL 숨은선 = 철거 벽 추정 (Q4)
+
+[roles.partition]
+desc = "새로 세우는 벽(가벽)"
+confirmed = ["목공"]
+assumed = ["i wall"]
+ignore_linetypes = ["HIDDEN"]   # 숨은선은 세우지 않음 (Q4)
+
+[roles.wall_hatch]
+desc = "벽 빗금·기둥 채움 (벽 판별 보조, 모형 공간만)"
+confirmed = ["해치", "AREA-HAT"]
+assumed = []
+
+[roles.window]
+desc = "창"
+confirmed = ["wid"]
+assumed = ["A win"]
+
+[roles.door]
+desc = "평면 문 (문짝 선 + 열림 호)"
+confirmed = ["F-DOOR"]
+assumed = ["A door", "i door"]
+
+[roles.door_frame]
+desc = "문틀 (문 위치·폭 확인 보조, 추정 Q5)"
+confirmed = ["door"]
+assumed = []
+
+[roles.ceiling_marks]
+desc = "천장도 표시선: 닫힌 외곽 + 안의 +숫자 = 우물천장 영역 (추정 Q5, Q11)"
+confirmed = ["c-door"]
+assumed = ["c door", "c line 우물"]
+
+[roles.ceiling_line]
+desc = "천장선 (참고, 추정 Q5)"
+confirmed = ["c라인", "f 라인"]
+assumed = ["c line", "c line 하리"]
+
+[roles.builtin]
+desc = "붙박이장·주방가구 (외곽 + 대각선 기호, 상부장은 숨은선 추정 Q6, Q7)"
+confirmed = ["FUR"]
+assumed = ["i FUR"]
+
+[roles.furniture]
+desc = "이동 가구 (도면 2: 빨간 숨은선). 도면 1처럼 FUR에 대각선 없이 그린 것도 이동 가구로"
+confirmed = ["Fur_B"]
+assumed = ["A FUR"]
+
+[roles.sanitary]
+desc = "위생도기 (블록 이름이 제품명일 수 있음)"
+confirmed = ["I-BATH 화장실"]
+assumed = ["A toilet"]
+
+[roles.bath_finish_line]
+desc = "화장실 벽 타일 마감선 (참고)"
+confirmed = ["화장실 마감선"]
+assumed = ["i 마감선"]
+
+[roles.floor_pattern]
+desc = "바닥 무늬(타일·석재 줄눈). 패턴도 시트에서만 켜짐 (Q9)"
+confirmed = ["tile"]
+assumed = ["i tile", "i 마루", "i 데코타일"]
+
+[roles.wallpaper_marks]
+desc = "도배마감 시트의 벽면 색 선 (배치 공간). 색 → 제품은 범례로 (Q10)"
+confirmed = ["82"]
+assumed = []
+paper_space_only = true
+fill_layers = ["AREA-HAT"]     # 도배마감 시트 안의 색 채움 = 방 전체 (추정 Q10)
+
+[roles.aircon]
+desc = "에어컨 (블록 크기로 천장형 1way·4way 구분, 크기 표는 settings의 aircon_kind_by_size)"
+confirmed = ["ac"]
+assumed = ["AC"]
+
+[roles.lighting]
+desc = "조명 블록 (Q12)"
+confirmed = ["조명"]
+assumed = ["c 조명"]
+
+[roles.lighting_schedule]
+desc = "조명 기호표 L1~ (배치 공간)"
+confirmed = ["전기-조명"]
+assumed = []
+paper_space_only = true
+
+[roles.label_text]
+desc = "가구 이름·치수, 천장고, 메모, 마감 문자"
+confirmed = ["TEXT", "SOSO TEXT", "cen", "0"]
+assumed = ["i FUR text", "A text"]
+
+[roles.elevation]
+desc = "입면도 선 (배치 공간)"
+confirmed = ["입면선", "입면도"]
+assumed = ["i ele", "i ele fur", "i ele text"]
+paper_space_only = true
+
+[roles.sheet_frame]
+desc = "도면틀 (배치 공간 시트 구분)"
+confirmed = ["0.도면틀"]
+assumed = []
+
+[ignore]
+layers = ["Defpoints", "DIM", "i dim", "치수", "+-+", "3", "6", "7", "9", "80",
+          "HAT1", "hatch", "hidden", "drawing", "SS_F_Fur",
+          "전기", "c 전기", "IC-ELE 전기", "설비", "f 설비", "f 설비line", "F text", "ac line",
+          "PDF_문자", "PDF_솔리드 채우기", "레이어 1"]
+
+[sheet_titles]
+# 도면틀 위의 구분 이름이 있으면 그것을 우선 (도면 2)
+plan = ["평면도"]
+ceiling = ["천장도", "천장 확대"]
+elevation = ["입면도", "화장실 입면도"]
+survey = ["실측 평면도", "실측평면도"]
+structure = ["구조도", "철거도"]
+wallpaper = ["도배마감", "도배 마감", "마감도"]
+floor_pattern = ["패턴도", "바닥 패턴도"]
+detail = ["확대평면도", "확대 평면도", "상세도"]
+
+[text_patterns]
+# 정규식. 값은 mm로 바꿔 씀
+ceiling_height = ['^\s*ch\s*[:：]?\s*(\d{4})', '천장\s*h\s*(\d{3})']   # 3자리는 cm로 보고 ×10 (Q11)
+ceiling_offset = ['^\s*\+\s*(\d{2,4})\s*$']                            # 우물천장 높이 차 (Q11)
+furniture_dims = ['(\d{2,5})\s*\*\s*(\d{2,5})(?:\s*\*\s*(\d{2,5}))?']   # 문자 없음 = W*D(*H) (Q8)
+furniture_dims_lettered = ['([wdhWDH])\s*(\d{2,5})']                  # w595*h1927*d590
+area = ['(㎡|m²|py)']
+
+[builtin_symbols]
+# 붙박이 외곽 안 기호 → 종류 (Q7 답에 따라 바꿈)
+single_diagonal = "tall_cabinet"
+cross = "base_cabinet"
+hidden_outline = "wall_cabinet"

@@ -1,0 +1,65 @@
+# 이 파일을 config/settings.toml로 복사해서 쓴다. settings.toml은 Git에 올리지 않는다.
+# API 키는 여기에 직접 적지 말고 .env의 환경변수 이름만 적는다.
+
+[defaults]
+ceiling_height_mm = 2400
+door_height_mm = 2100
+furniture_height_mm = 750   # 가구 치수 문자에 높이가 없을 때 (W*D만 있을 때)
+window_sill_mm = 900
+window_head_mm = 2100
+eye_height_mm = 1500
+
+[plan_parser]
+# 도면 해석기 기본값 (docs/modules/01-plan-parser.md, 회사 확인 Q13에 따라 바꿈)
+default_floor_finish = "FL-DEFAULT"     # 바닥 무늬(tile) 없는 실의 기본 바닥재 (마루)
+default_builtin_finish = "FM-WHITE-01"  # 붙박이 문짝 기본 마감
+default_color_temp_k = 3000             # 조명 기호표 대응을 못 찾을 때
+builtin_height_mm = { base_cabinet = 850, wall_cabinet = 750, tall_cabinet = 0, wardrobe = 0, island = 900, shelf = 0 }   # 0 = 천장고까지
+wall_cabinet_bottom_mm = 1450
+light_kind_by_size = [                  # [최대 폭 mm, 모양, 종류] 위에서부터 첫 일치
+  [250, "round", "downlight"],
+  [450, "round", "pendant"],
+  [9999, "square", "ceiling_light"],
+  [9999, "long", "line_light"],
+]
+aircon_kind_by_size = [                 # [폭 mm, 깊이 mm, 이름, 천장형 여부] ±60mm
+  [1200, 500, "에어컨 1way", true],
+  [950, 950, "에어컨 4way", true],
+]
+floor_pattern_cover_ratio = 0.5         # 실 바닥의 이 비율 넘게 tile 무늬가 덮으면 그 실 바닥 = 타일
+
+[render]
+width_px = 1920          # 4K로 올릴 때 3840
+height_px = 1080
+samples = 256
+preview_width_px = 960
+
+[budget]
+monthly_warn_usd = 100
+monthly_limit_usd = 130
+
+[tripo]
+api_key_env = "TRIPO_API_KEY"
+max_retries_per_asset = 3
+
+[spec_extract]
+enabled = false          # AI 자동 채우기. 켜려면 true + .env의 ANTHROPIC_API_KEY
+model = ""               # 사용할 Claude 모델 id
+api_key_env = "ANTHROPIC_API_KEY"
+
+[nl_edit]
+enabled = false          # 자연어 수정 (모듈 8)
+model = ""
+api_key_env = "ANTHROPIC_API_KEY"
+
+[runpod]
+api_key_env = "RUNPOD_API_KEY"
+max_job_minutes = 30
+
+[paths]
+data_dir = "data"
+dwg_converter = "oda"    # DWG→DXF 변환기: "oda" (ODA File Converter) 또는 "libredwg" (dwg2dxf)
+oda_converter = ""       # ODA File Converter 실행 파일 경로. 비우면 PATH에서 찾음
+libredwg_dwg2dxf = ""    # LibreDWG dwg2dxf 실행 파일 경로. 비우면 PATH에서 찾음
+layer_map = "config/layer-map.toml"   # 레이어 대응표. 없으면 config/layer-map.example.toml
+blender_bin = ""         # 비우면 BLENDER_BIN 환경변수 또는 PATH의 blender
