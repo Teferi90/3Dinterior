@@ -11,7 +11,10 @@ from collections.abc import Sequence
 from interior3d import __version__
 
 #: 하위 명령을 가진 모듈. 각 모듈은 `register(subparsers)` 함수를 둔다.
-SUBCOMMAND_MODULES: tuple[str, ...] = ("interior3d.project.cli",)
+SUBCOMMAND_MODULES: tuple[str, ...] = (
+    "interior3d.plan_parser.cli",
+    "interior3d.project.cli",
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
