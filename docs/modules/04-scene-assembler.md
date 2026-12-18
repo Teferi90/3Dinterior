@@ -127,3 +127,22 @@
 ## 10. 완료 정의
 
 - AT 전부 통과, HC-1·HC-4 확인, HC-2·3은 4주차에 기록
+
+## 사용법
+
+```bash
+# Blender 찾는 순서: 설정 paths.blender_bin > BLENDER_BIN > PATH의 blender > paths.blender_python / BLENDER_PYTHON (bpy가 설치된 Python)
+interior3d assemble scene.json --preview                 # → blend/rev-NNNN.blend + renders/rev-NNNN/preview_overview.png
+interior3d assemble scene.json --camera overview --camera CAM-01
+interior3d preview scene.json --camera CAM-01            # .blend 저장 없이 미리보기만
+```
+
+`overview`는 천장을 숨기고 위에서 비스듬히 내려다본 미리보기(빈 공간 확인용, 장면에는 남기지 않음).
+
+### 2주차 구현 범위 (작업 순서 1 + 미리보기)
+
+- 계획 층 `scene_builder/plan.py`: 벽(외곽 올림, 면마다 그 실의 마감), 개구부 구멍 상자, 기본 문(문틀+문짝)·창(창틀+유리+창살), 바닥·천장·우물천장 옆면, 붙박이(몸통·문짝·상판·걸레받이), 가구 회색 상자(천장형은 천장에 붙임), 조명, 카메라 2점 투시
+- 실행 층 `scene_builder/blender/`: 컬렉션 7개, 불리언 적용, 재질(미리보기 색은 `presets.toml`), Workbench 미리보기, `.blend` 저장
+- 통과: AT-1~7 (`tests/unit/scene_builder`), AT-8, 9, 10, 15, 16(절대 경로만), 19 (`tests/blender`)
+- AT-20 참고: 클라우드 작업 환경(GPU 없음, 소프트웨어 OpenGL)에서 `02-living-kitchen` EEVEE 960px 35초, Workbench 1초 미만. 실제 도면 2(객체 197개) 조립+미리보기 3장 3.6초
+- 아직(3주차): 라이브러리 GLB 가구·색상 변형(AT-11·12), 마감재 이미지·무늬 크기(AT-13), 조명 프리셋(AT-14), 묶음 manifest(AT-16 나머지), SCENE-010/020(AT-17·18)

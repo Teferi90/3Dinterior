@@ -29,7 +29,7 @@ def test_project_create_status_run(home: Path, capsys) -> None:
     assert main(["project", "status", "demo-01"]) == 0
     out = capsys.readouterr().out
     assert "다음 할 일" in out and "도면 읽기" in out
-    # 도면 읽기 모듈은 아직 연결 전 → 실패 안내, 종료 코드 1
+    # 도면 읽기(①)가 연결됨: 벽 없는 도면 → 실패 안내, 종료 코드 1
     assert main(["project", "run", "demo-01"]) == 1
-    assert "연결되지 않았습니다" in capsys.readouterr().out
+    assert "벽이나 실을 찾지 못했습니다" in capsys.readouterr().out
     assert main(["project", "confirm", "demo-01", "cameras"]) == 2

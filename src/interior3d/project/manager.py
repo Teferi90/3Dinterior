@@ -797,8 +797,10 @@ class ProjectManager:
         src = self._active_source(p)
         if src is None:
             raise StageError("올린 도면이 없습니다.")
+        previous = self._current_scene(pid, p)[0] if p["revisions"] else None
+        kwargs = {"previous": previous} if previous is not None else {}
         scene = self.modules.parse(
-            self.project_dir(pid) / src["stored_path"], project_id=pid, project_name=p["name"]
+            self.project_dir(pid) / src["stored_path"], project_id=pid, project_name=p["name"], **kwargs
         )
         scene.setdefault("project", {"id": pid, "name": p["name"]})
         scene["revision"] = {
