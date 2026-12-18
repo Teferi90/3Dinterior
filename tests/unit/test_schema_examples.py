@@ -29,7 +29,7 @@ def _validator(name: str) -> Draft202012Validator:
 
 
 def _signed_area(poly: list[list[float]]) -> float:
-    return sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1])) / 2
+    return sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1], strict=False)) / 2
 
 
 def test_examples_exist() -> None:
@@ -91,8 +91,15 @@ def test_scene_example_is_consistent(path: Path) -> None:
 
 PROJECT_EXAMPLES = sorted((SCHEMAS / "examples" / "projects").glob("*.json"))
 STAGE_ORDER = [
-    "upload", "parse", "review_warnings", "assets", "cameras",
-    "assemble", "preview", "render", "review_result",
+    "upload",
+    "parse",
+    "review_warnings",
+    "assets",
+    "cameras",
+    "assemble",
+    "preview",
+    "render",
+    "review_result",
 ]
 
 
