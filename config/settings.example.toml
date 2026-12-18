@@ -28,6 +28,7 @@ aircon_kind_by_size = [                 # [폭 mm, 깊이 mm, 이름, 천장형 
   [1200, 500, "에어컨 1way", true],
   [950, 950, "에어컨 4way", true],
 ]
+ceiling_aircon_height_mm = 300           # 천장형 에어컨 본체 높이 (천장에서 아래로)
 floor_pattern_cover_ratio = 0.5         # 실 바닥의 이 비율 넘게 tile 무늬가 덮으면 그 실 바닥 = 타일
 
 [render]

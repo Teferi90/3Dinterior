@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from shapely.geometry import LineString, Point
@@ -14,6 +15,8 @@ from interior3d.plan_parser.reader import SpaceData, TextRec, ViewportRec
 Box = tuple[float, float, float, float]
 #: 도면틀 위 구분 이름을 찾는 거리 (FR-3)
 TITLE_ABOVE_MM = 1500
+#: 도면틀 위 구분 이름은 도면틀 높이의 이 비율까지 (실제 도면 2: 도면틀·뷰포트 위 약 4,800~7,400mm, 틀 높이 11,600~17,500)
+TITLE_ABOVE_RATIO = 0.8
 #: 평면 후보 묶음: 벽 도형끼리 이 거리 안이면 같은 평면
 CLUSTER_GAP_MM = 1500
 MIN_CANDIDATE_SEGMENTS = 8
@@ -30,10 +33,18 @@ class Sheet:
     title: str
     viewports: list[ViewportRec] = field(default_factory=list)
     texts: list[TextRec] = field(default_factory=list)
+    #: 도면틀 + 도면틀 바로 밖에 붙은 뷰포트까지 (입면 시트는 평면 뷰포트를 도면틀 밖에 두기도 함)
+    extent: Box | None = None
+    #: 시트 제목의 실 이름 (도면틀 위 구분 이름이 시트 종류가 아닐 때, 또는 `입면도 리셉션`의 `리셉션`)
+    room_name: str = ""
 
     def largest_viewport(self) -> ViewportRec | None:
         """종이 위 면적이 가장 큰 뷰포트."""
         return max(self.viewports, key=lambda v: v.width * v.height, default=None)
+
+    def contains(self, p: tuple[float, float]) -> bool:
+        """종이 위 점이 시트(확장 범위) 안인가."""
+        return _inside(p, self.extent or self.frame)
 
 
 @dataclass
@@ -53,14 +64,45 @@ def _inside(p: tuple[float, float], b: Box, margin: float = 0) -> bool:
     return b[0] - margin <= p[0] <= b[2] + margin and b[1] - margin <= p[1] <= b[3] + margin
 
 
+def _box_dist(a: Box, b: Box) -> float:
+    dx = max(0.0, max(a[0], b[0]) - min(a[2], b[2]))
+    dy = max(0.0, max(a[1], b[1]) - min(a[3], b[3]))
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def _vp_box(v: ViewportRec) -> Box:
+    return (
+        v.center[0] - v.width / 2,
+        v.center[1] - v.height / 2,
+        v.center[0] + v.width / 2,
+        v.center[1] + v.height / 2,
+    )
+
+
+_NAME_STRIP = re.compile(r"[\s~\-_:()\[\]]+")
+
+
+def _room_name_from(text: str, layer_map: LayerMap) -> str:
+    """`입면도 리셉션` → `리셉션`, `거실화장실 입면도` → `거실화장실`. 시트 종류 낱말을 뺀 나머지."""
+    t = text
+    for titles in layer_map.sheet_titles.values():
+        for title in titles:
+            if (
+                " " not in title.strip()
+            ):  # `화장실 입면도` 같은 여러 낱말 제목은 지우지 않음 (`거실화장실 입면도`)
+                t = t.replace(title, " ")
+    t = _NAME_STRIP.sub(" ", t).strip()
+    return t if 1 <= len(t) <= 20 and not re.fullmatch(r"[\d\s.]+", t) else ""
+
+
 def find_sheets(layout: SpaceData, layer_map: LayerMap) -> list[Sheet]:
     """배치 공간 하나에서 도면틀마다 시트를 만든다."""
     frames: list[Box] = []
     for ins in layout.inserts:
-        if ins.role == "sheet_frame" and ins.bbox:
+        if ins.role == "sheet_frame" and ins.bbox and not ins.in_block:
             frames.append(ins.bbox)
     for poly in layout.polys:
-        if poly.role == "sheet_frame":
+        if poly.role == "sheet_frame" and not poly.in_block and not poly.hatch:
             xs, ys = [p[0] for p in poly.points], [p[1] for p in poly.points]
             frames.append((min(xs), min(ys), max(xs), max(ys)))
     # 도면틀 안의 안쪽 선(블록 안 사각형)은 이미 블록 외곽에 포함. 서로 거의 같은 틀은 하나로
@@ -68,12 +110,42 @@ def find_sheets(layout: SpaceData, layer_map: LayerMap) -> list[Sheet]:
     for f in sorted(frames, key=lambda b: -(b[2] - b[0]) * (b[3] - b[1])):
         if not any(_inside((f[0], f[1]), u, 1) and _inside((f[2], f[3]), u, 1) for u in uniq):
             uniq.append(f)
+    # 뷰포트 → 도면틀: 안에 있으면 그 틀, 밖이면 가장 가까운 틀 (틀 높이의 절반 이내)
+    vps_of: dict[int, list[ViewportRec]] = {i: [] for i in range(len(uniq))}
+    for v in layout.viewports:
+        inside = [i for i, f in enumerate(uniq) if _inside(v.center, f)]
+        if inside:
+            vps_of[min(inside, key=lambda i: (uniq[i][2] - uniq[i][0]) * (uniq[i][3] - uniq[i][1]))].append(v)
+            continue
+        near = [(_box_dist(_vp_box(v), f), i) for i, f in enumerate(uniq)]
+        near = [(d, i) for d, i in near if d <= 0.5 * (uniq[i][3] - uniq[i][1])]
+        if near:
+            vps_of[min(near)[1]].append(v)
+    exts = []
+    for i, f in enumerate(uniq):
+        vps = vps_of[i]
+        exts.append(
+            (
+                min([f[0], *(_vp_box(v)[0] for v in vps)]),
+                min([f[1], *(_vp_box(v)[1] for v in vps)]),
+                max([f[2], *(_vp_box(v)[2] for v in vps)]),
+                max([f[3], *(_vp_box(v)[3] for v in vps)]),
+            )
+        )
     sheets = []
-    for f in uniq:
+    for i, f in enumerate(uniq):
+        vps = vps_of[i]
+        ext = exts[i]
+        reach = max(TITLE_ABOVE_MM, TITLE_ABOVE_RATIO * (f[3] - f[1]))
         inside = [t for t in layout.texts if _inside(t.pos, f)]
         above = [
-            t for t in layout.texts if f[0] <= t.pos[0] <= f[2] and f[3] < t.pos[1] <= f[3] + TITLE_ABOVE_MM
+            t
+            for t in layout.texts
+            if f[0] - 0.1 * (f[2] - f[0]) <= t.pos[0] <= f[2]
+            and ext[3] < t.pos[1] <= ext[3] + reach
+            and not any(_inside(t.pos, o) for j, o in enumerate(exts) if j != i)
         ]
+        above.sort(key=lambda t: (-t.height, t.pos[1]))
         kind, title = None, ""
         for group in (above, sorted(inside, key=lambda t: -t.height)):
             for t in group:
@@ -83,8 +155,16 @@ def find_sheets(layout: SpaceData, layer_map: LayerMap) -> list[Sheet]:
                     break
             if kind:
                 break
-        vps = [v for v in layout.viewports if _inside(v.center, f)]
-        sheets.append(Sheet(layout.name, f, kind, title, vps, inside + above))
+        room_name = ""
+        big_above = [t for t in above if t.height >= 0.5 * above[0].height] if above else []
+        for t in big_above:
+            if not layer_map.sheet_kind(t.text):
+                room_name = _room_name_from(t.text, layer_map)
+                if room_name:
+                    break
+        if not room_name and title:
+            room_name = _room_name_from(title, layer_map)
+        sheets.append(Sheet(layout.name, f, kind, title, vps, inside + above, ext, room_name))
     sheets.sort(key=lambda s: (s.layout, -s.frame[3], s.frame[0]))
     return sheets
 

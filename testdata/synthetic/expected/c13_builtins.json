@@ -1,0 +1,134 @@
+{
+  "rooms": [
+    {
+      "name": "주방",
+      "area": 20000000.0,
+      "inside": [
+        2500.0,
+        2000.0
+      ]
+    }
+  ],
+  "openings": [
+    {
+      "type": "door",
+      "width": 900.0,
+      "swing": "left",
+      "center": [
+        1050.0,
+        -75.0
+      ],
+      "rotation": 0.0
+    }
+  ],
+  "columns": 0,
+  "warnings": [],
+  "wall_regions": [
+    {
+      "exterior": [
+        [
+          -150.0,
+          4150.0
+        ],
+        [
+          5150.0,
+          4150.0
+        ],
+        [
+          5150.0,
+          -150.0
+        ],
+        [
+          -150.0,
+          -150.0
+        ]
+      ],
+      "holes": [
+        [
+          [
+            5000.0,
+            0.0
+          ],
+          [
+            5000.0,
+            4000.0
+          ],
+          [
+            0.0,
+            4000.0
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ]
+      ]
+    }
+  ],
+  "builtins": [
+    {
+      "center": [
+        550.0,
+        3600.0
+      ],
+      "kind": "tall_cabinet",
+      "symbol": "single_diagonal",
+      "bottom": 0
+    },
+    {
+      "center": [
+        2100.0,
+        3600.0
+      ],
+      "kind": "base_cabinet",
+      "symbol": "cross",
+      "bottom": 0
+    },
+    {
+      "center": [
+        4050.0,
+        3700.0
+      ],
+      "kind": "wall_cabinet",
+      "symbol": "hidden_outline",
+      "bottom": 1450
+    },
+    {
+      "center": [
+        4600.0,
+        550.0
+      ],
+      "kind": "tall_cabinet",
+      "symbol": "cross",
+      "bottom": 0,
+      "label": "신발장"
+    }
+  ],
+  "furniture": {
+    "plain": {
+      "center": [
+        4050.0,
+        2400.0
+      ]
+    },
+    "bed": {
+      "center": [
+        1050.0,
+        1600.0
+      ],
+      "label": "침대"
+    },
+    "fridge": {
+      "center": [
+        2497.5,
+        1795.0
+      ],
+      "label": "셰프컬렉션",
+      "size": [
+        595,
+        590,
+        1927
+      ]
+    }
+  }
+}

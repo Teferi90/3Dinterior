@@ -1,0 +1,387 @@
+"""입면 짝짓기 (FR-16·17): 입면 시트의 입면 묶음 + 위·아래 회전 뷰포트 → 보는 방향, 벽, 천장고, 문·창 높이.
+
+회사 도면(실제 도면 2)에서 확인한 모습:
+- 입면 시트 하나 = 실 하나. 도면틀 안에 입면 4개(A~D), 각 입면 위 또는 아래(도면틀 밖일 수 있음)에
+  그 벽 방향으로 돌린 평면 뷰포트 (0°, 90°, 180°, 270°)
+- 뷰포트의 종이 위쪽이 보는 방향이고, 종이 가로축이 입면의 가로축과 같다 (축척 1:1)
+- 입면 외곽은 바닥선(가장 아래 긴 가로선)과 천장선(가장 위 긴 가로선)
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any
+
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.strtree import STRtree
+
+from interior3d.common.ids import make_id
+from interior3d.common.warnings import Notices
+from interior3d.plan_parser.reader import PolyRec, Seg, SpaceData, ViewportRec
+from interior3d.plan_parser.sheets import Sheet
+
+Pt = tuple[float, float]
+CLUSTER_GAP = 200.0  # 입면 도형 묶음 거리
+MIN_ELEV_W, MIN_ELEV_H = 500.0, 1500.0
+MAX_VP_GAP = 6000.0  # 입면 묶음과 뷰포트 사이 세로 거리 (실제 도면 2: 약 4,100~4,400)
+POS_TOL = 50.0  # 입면 문·창과 평면 문·창 가로 위치 (FR-16)
+WALL_FACE_ANGLE = 20.0
+FINISH_WORDS = ("마감",)
+
+
+@dataclass
+class Elevation:
+    """입면 하나."""
+
+    sheet: Sheet
+    box: tuple[float, float, float, float]
+    floor: float
+    ceiling: float
+    segs: list[Seg]
+    polys: list[PolyRec]
+    viewport: ViewportRec | None = None
+    face: str = ""
+    room_id: str | None = None
+    wall_ids: list[str] = field(default_factory=list)
+
+    @property
+    def height(self) -> float:
+        return self.ceiling - self.floor
+
+
+def _clusters(segs: list[Seg]) -> list[list[Seg]]:
+    geoms = [LineString([s.a, s.b]) for s in segs]
+    if not geoms:
+        return []
+    tree = STRtree(geoms)
+    parent = list(range(len(geoms)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, g in enumerate(geoms):
+        for j in tree.query(g.buffer(CLUSTER_GAP)):
+            j = int(j)
+            if j != i and g.distance(geoms[j]) <= CLUSTER_GAP:
+                a, b = find(i), find(j)
+                if a != b:
+                    parent[a] = b
+    groups: dict[int, list[Seg]] = {}
+    for i, s in enumerate(segs):
+        groups.setdefault(find(i), []).append(s)
+    return list(groups.values())
+
+
+def _floor_ceiling(segs: list[Seg], bx: tuple[float, float, float, float]) -> tuple[float, float]:
+    """가장 아래·위의 긴 가로선 (묶음 폭의 절반 이상)."""
+    width = bx[2] - bx[0]
+    longs = [
+        (s.a[1] + s.b[1]) / 2
+        for s in segs
+        if abs(s.a[1] - s.b[1]) < 1.0 and abs(s.a[0] - s.b[0]) >= 0.5 * width
+    ]
+    if len(longs) >= 2 and max(longs) - min(longs) >= MIN_ELEV_H:
+        return min(longs), max(longs)
+    return bx[1], bx[3]
+
+
+def find_elevations(
+    sheets: list[Sheet], layouts: dict[str, SpaceData], opening_roles: set[str]
+) -> list[Elevation]:
+    """입면 시트마다 입면 묶음을 찾고 뷰포트를 붙인다 (FR-16 2·3)."""
+    out: list[Elevation] = []
+    for sh in sheets:
+        if sh.kind != "elevation":
+            continue
+        space = layouts[sh.layout]
+        f = sh.frame
+        frame = box(*f)
+        segs = [
+            s
+            for s in space.segments
+            if s.role == "elevation"
+            and s.length > 0
+            and frame.contains(Point(s.a))
+            and frame.contains(Point(s.b))
+        ]
+        groups = _clusters(segs)
+        boxes = []
+        for group in groups:
+            xs = [c for s in group for c in (s.a[0], s.b[0])]
+            ys = [c for s in group for c in (s.a[1], s.b[1])]
+            boxes.append((min(xs), min(ys), max(xs), max(ys)))
+        # 다른 입면 외곽 안에 들어 있는 묶음(입면 안의 문·창 사각형)은 그 입면에 합친다
+        for i, bi in enumerate(boxes):
+            host = [
+                j
+                for j, bj in enumerate(boxes)
+                if j != i
+                and (bj[2] - bj[0]) * (bj[3] - bj[1]) > (bi[2] - bi[0]) * (bi[3] - bi[1])
+                and bj[0] - 1 <= bi[0]
+                and bi[2] <= bj[2] + 1
+                and bj[1] - 1 <= bi[1]
+                and bi[3] <= bj[3] + 1
+            ]
+            if host:
+                j = min(host, key=lambda j: (boxes[j][2] - boxes[j][0]) * (boxes[j][3] - boxes[j][1]))
+                groups[j] = groups[j] + groups[i]
+                groups[i] = []
+        elevs = []
+        for group in groups:
+            if not group:
+                continue
+            xs = [c for s in group for c in (s.a[0], s.b[0])]
+            ys = [c for s in group for c in (s.a[1], s.b[1])]
+            bx = (min(xs), min(ys), max(xs), max(ys))
+            if bx[2] - bx[0] < MIN_ELEV_W or bx[3] - bx[1] < MIN_ELEV_H:
+                continue
+            floor, ceiling = _floor_ceiling(group, bx)
+            area = box(*bx).buffer(5)
+            polys = [
+                p
+                for p in space.polys
+                if (p.role == "elevation" or p.role in opening_roles)
+                and not p.hatch
+                and area.contains(Polygon(p.points).centroid)
+            ]
+            elevs.append(Elevation(sh, bx, floor, ceiling, group, polys))
+        # 뷰포트: 가로로 겹치고 세로로 가장 가까운 것 (하나씩)
+        pairs = []
+        for k, e in enumerate(elevs):
+            for v in sh.viewports:
+                vx0, vx1 = v.center[0] - v.width / 2, v.center[0] + v.width / 2
+                vy0, vy1 = v.center[1] - v.height / 2, v.center[1] + v.height / 2
+                ov = min(vx1, e.box[2]) - max(vx0, e.box[0])
+                if ov < 0.5 * min(v.width, e.box[2] - e.box[0]):
+                    continue
+                gap = max(vy0 - e.box[3], e.box[1] - vy1, 0.0)
+                if gap <= MAX_VP_GAP and not (vy0 < e.box[3] and vy1 > e.box[1]):
+                    pairs.append((gap, k, id(v), v))
+        used_e, used_v = set(), set()
+        for _gap, k, vid, v in sorted(pairs, key=lambda x: x[:3]):
+            if k in used_e or vid in used_v:
+                continue
+            elevs[k].viewport = v
+            used_e.add(k)
+            used_v.add(vid)
+        elevs.sort(key=lambda e: (-round(e.box[3] / 1000), e.box[0]))
+        letters = iter("ABCDEFGHIJKLMNOP")
+        for e in elevs:
+            e.face = _face_letter(e, space) or next(letters)
+        out.extend(elevs)
+    return out
+
+
+def _face_letter(e: Elevation, space: SpaceData) -> str:
+    near = [
+        t
+        for t in space.texts
+        if re.fullmatch(r"[A-H]", t.text.strip())
+        and e.box[0] - 600 <= t.pos[0] <= e.box[2] + 600
+        and e.box[1] - 1000 <= t.pos[1] <= e.box[3] + 1000
+    ]
+    if not near:
+        return ""
+    cx = (e.box[0] + e.box[2]) / 2
+    return min(near, key=lambda t: abs(t.pos[0] - cx) + abs(t.pos[1] - e.box[3])).text.strip()
+
+
+def _angle_diff(a: float, b: float) -> float:
+    d = abs(a - b) % 360.0
+    return min(d, 360.0 - d)
+
+
+def _model_interval(e: Elevation, x0: float, x1: float) -> tuple[Pt, Pt]:
+    v = e.viewport
+    assert v is not None
+    y = v.center[1]
+    return v.to_model((x0, y)), v.to_model((x1, y))
+
+
+def _proj(p: Pt, u: Pt) -> float:
+    return p[0] * u[0] + p[1] * u[1]
+
+
+def apply_elevations(
+    elevs: list[Elevation],
+    rooms: list[dict[str, Any]],
+    room_polys: dict[str, Polygon],
+    walls: dict[str, Polygon],
+    openings: list[dict[str, Any]],
+    notices: Notices,
+) -> tuple[list[dict[str, Any]], dict[str, list[float]], list[dict[str, Any]]]:
+    """입면 → 장면 명세 elevations, 실별 천장고 목록, 입면 마감 메모. 문·창 높이는 openings를 직접 고친다."""
+    by_name = {}
+    for r in rooms:
+        by_name.setdefault(r["name"], r["id"])
+    heights: dict[str, list[float]] = {}
+    out: list[dict[str, Any]] = []
+    notes: list[dict[str, Any]] = []
+    for n, e in enumerate(elevs, start=1):
+        eid = make_id("elevation", n)
+        rn, title = e.sheet.room_name, e.sheet.title
+        sheet_title = (title if rn and rn in title else " ".join(x for x in (rn, title) if x)) or "입면도"
+        item: dict[str, Any] = {"id": eid, "sheet": sheet_title, "face": e.face, "matched": False}
+        if e.viewport is None:
+            item["view_direction"] = 0
+            notices.add(
+                "PLAN-042",
+                "warn",
+                f"'{sheet_title}' 시트의 {e.face} 입면 위·아래에서 평면 뷰포트를 찾지 못해 벽과 짝짓지 못했습니다. "
+                "이 입면의 높이는 쓰지 않았습니다.",
+                eid,
+            )
+            out.append(item)
+            continue
+        v = e.viewport
+        direction = v.view_direction
+        item["view_direction"] = round(direction, 3)
+        item["matched_by"] = "viewport"
+        rid = by_name.get(e.sheet.room_name) if e.sheet.room_name else None
+        if rid is None:
+            rid = room_seen_by(e.sheet.viewports, room_polys)
+        if rid is None:
+            item["floor_to_ceiling"] = round(e.height, 1)
+            out.append(item)
+            continue
+        item["room_id"] = rid
+        e.room_id = rid
+        a, b = _model_interval(e, e.box[0], e.box[2])
+        u = v.model_dir((1.0, 0.0))
+        lo, hi = sorted((_proj(a, u), _proj(b, u)))
+        poly = room_polys[rid]
+        pts = list(poly.exterior.coords)[:-1]
+        wall_ids: list[str] = []
+        for i, p in enumerate(pts):
+            q = pts[(i + 1) % len(pts)]
+            dx, dy = q[0] - p[0], q[1] - p[1]
+            if math.hypot(dx, dy) < 50:
+                continue
+            normal = math.degrees(math.atan2(-dx, dy)) % 360.0  # 반시계 외곽의 바깥 방향
+            if _angle_diff(normal, direction) > WALL_FACE_ANGLE:
+                continue
+            e0, e1 = sorted((_proj(p, u), _proj(q, u)))
+            if min(e1, hi) - max(e0, lo) < 100:
+                continue
+            edge = LineString([p, q])
+            for wid, wpoly in walls.items():
+                if wid in wall_ids:
+                    continue
+                if wpoly.buffer(1.0).intersection(edge).length > 100:
+                    wall_ids.append(wid)
+        e.wall_ids = sorted(wall_ids)
+        item["wall_ids"] = e.wall_ids
+        item["matched"] = bool(wall_ids)
+        item["floor_to_ceiling"] = round(e.height, 1)
+        heights.setdefault(rid, []).append(round(e.height, 1))
+        _match_openings(e, eid, u, openings, notices)
+        notes.extend(_finish_notes(e, rid, layouts_text(e)))
+        out.append(item)
+    return out, heights, notes
+
+
+def viewport_region(v: ViewportRec) -> Polygon:
+    """뷰포트가 보여 주는 모형 영역 (회전 반영)."""
+    hw, hh = v.width / 2, v.height / 2
+    return Polygon(
+        [
+            v.to_model((v.center[0] + sx * hw, v.center[1] + sy * hh))
+            for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+        ]
+    )
+
+
+def room_seen_by(viewports: list[ViewportRec], rooms: dict[str, Polygon]) -> str | None:
+    """입면 시트의 실: 뷰포트 보기 중심이 가장 많이 들어간 실. 중심이 어느 실에도 없으면
+    뷰포트가 보여 주는 모형 영역과 가장 많이 겹치는 실."""
+    votes: dict[str, int] = {}
+    overlap: dict[str, float] = {}
+    for v in viewports:
+        c = Point(v.to_model(v.center))
+        reg = viewport_region(v)
+        for rid, poly in rooms.items():
+            if poly.contains(c):
+                votes[rid] = votes.get(rid, 0) + 1
+            a = poly.intersection(reg).area
+            if a > 0:
+                overlap[rid] = overlap.get(rid, 0.0) + a
+    if votes:
+        return max(votes, key=lambda r: (votes[r], overlap.get(r, 0.0)))
+    return max(overlap.items(), key=lambda kv: kv[1])[0] if overlap else None
+
+
+def layouts_text(e: Elevation) -> list[tuple[Pt, str]]:
+    """입면 범위 안의 문자 (시트에 모아 둔 문자에서)."""
+    b = e.box
+    return [
+        (t.pos, t.text)
+        for t in e.sheet.texts
+        if b[0] - 300 <= t.pos[0] <= b[2] + 300 and b[1] - 300 <= t.pos[1] <= b[3] + 300
+    ]
+
+
+def _match_openings(e: Elevation, eid: str, u: Pt, openings: list[dict[str, Any]], notices: Notices) -> None:
+    targets = [o for o in openings if o["wall_id"] in e.wall_ids]
+    h = e.height
+    for p in e.polys:
+        xs, ys = [q[0] for q in p.points], [q[1] for q in p.points]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        if (x1 - x0) * (y1 - y0) >= 0.8 * (e.box[2] - e.box[0]) * h:
+            continue  # 입면 외곽
+        bottom, top, width = y0 - e.floor, y1 - e.floor, x1 - x0
+        if bottom <= 30 and 1500 <= top <= h - 10 and 500 <= width <= 2600:
+            kind = "door"
+        elif bottom >= 100 and top - bottom >= 300 and top <= h + 1 and width >= 300:
+            kind = "window"
+        else:
+            continue
+        a, b = _model_interval(e, x0, x1)
+        mid = (_proj(a, u) + _proj(b, u)) / 2
+        cands = [
+            o for o in targets if o["type"] == kind and abs(_proj(tuple(o["center"]), u) - mid) <= POS_TOL
+        ]
+        if not cands:
+            notices.add(
+                "PLAN-043",
+                "warn",
+                f"{eid} 입면의 {'문' if kind == 'door' else '창'}(폭 {width:.0f}mm)과 같은 위치(±{POS_TOL:.0f}mm)의 "
+                f"평면 {'문' if kind == 'door' else '창'}을 찾지 못했습니다.",
+                eid,
+            )
+            continue
+        o = min(cands, key=lambda o: abs(_proj(tuple(o["center"]), u) - mid))
+        if kind == "door":
+            o["sill_height"] = 0
+            o["head_height"] = round(top, 1)
+        else:
+            o["sill_height"] = round(max(bottom, 0.0), 1)
+            o["head_height"] = round(top, 1)
+        o["height_source"] = "elevation"
+
+
+def _finish_notes(e: Elevation, rid: str, texts: list[tuple[Pt, str]]) -> list[dict[str, Any]]:
+    """입면 마감 문자 (FR-15f): `~마감~`이 들어간 문자를 그 입면의 벽면 메모로."""
+    out = []
+    seen = set()
+    for _, t in texts:
+        label = t.replace("\n", " ").strip().strip("~").strip()
+        if not label or not any(w in label for w in FINISH_WORDS) or label in seen:
+            continue
+        seen.add(label)
+        note: dict[str, Any] = {"room_id": rid, "surface": "wall", "label": label, "source": "elevation_text"}
+        if len(e.wall_ids) == 1:
+            note["wall_id"] = e.wall_ids[0]
+        out.append(note)
+    return out
+
+
+def room_ceiling(heights: list[float]) -> float:
+    """실의 입면 높이 중 가장 많이 나온 값 (같으면 큰 값)."""
+    c = Counter(round(h) for h in heights)
+    return float(max(c.items(), key=lambda kv: (kv[1], kv[0]))[0])
