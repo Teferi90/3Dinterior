@@ -66,3 +66,4 @@ oda_converter = ""       # ODA File Converter 실행 파일 경로. 비우면 PA
 libredwg_dwg2dxf = ""    # LibreDWG dwg2dxf 실행 파일 경로. 비우면 PATH에서 찾음
 layer_map = "config/layer-map.toml"   # 레이어 대응표. 없으면 config/layer-map.example.toml
 blender_bin = ""         # 비우면 BLENDER_BIN 환경변수 또는 PATH의 blender
+blender_python = ""      # Blender가 없을 때 bpy 모듈이 설치된 Python (개발·CI용). 비우면 BLENDER_PYTHON 환경변수
