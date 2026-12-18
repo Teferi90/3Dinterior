@@ -15,7 +15,7 @@
 
 ## 언어와 버전
 
-- Python 3.11 이상 (Blender 5.2 LTS 내장 Python과 호환되게 작성. 3.12 이상 전용 문법 금지)
+- Python 3.11 이상으로 작성 (3.12 이상 전용 문법 금지). Blender 5.2 LTS 내장 Python은 3.13이므로, `bpy` 코드는 3.13에서도 돌아야 한다
 - Blender 5.2 LTS. `bpy`를 import 하는 코드는 `src/interior3d/scene_builder/blender/` 안에만 둔다
 - 주요 라이브러리: ezdxf, jsonschema, pydantic v2, Pillow, rembg, trimesh, openpyxl, httpx, FastAPI, pytest
 - 문서, 화면 문구, 경고 메시지(사용자에게 보이는 것)는 한국어. 코드 식별자와 커밋 메시지는 영어

@@ -6,6 +6,8 @@
 |---|---|---|---|---|
 | 단위(unit) | `tests/unit/<module>/` | `python -m pytest` | 무료, 1분 이내 | 매 변경 |
 | Blender | `tests/blender/` | `blender --background --factory-startup --python-exit-code 1 --python tests/blender/run_tests.py` | 무료, 수 분 | ④ 장면 조립기, ⑤의 렌더 스크립트 |
+
+Blender 설치 파일 사이트에 접속할 수 없는 클라우드 작업 환경에서는 PyPI의 `bpy` 패키지(Blender 5.2.x, Python 3.13 전용)를 별도 3.13 가상환경에 설치해 `tests/blender/`를 돌릴 수 있습니다 (`pip install "bpy>=5.2,<5.3"`). 이 경우 `run_tests.py`는 `blender` 실행 파일 없이 `python tests/blender/run_tests.py`로도 돌 수 있게 만듭니다. 최종 확인은 실제 Blender 5.2 LTS에서 합니다.
 | 실제 서비스(live) | `tests/live/` | `python -m pytest -m live` | **돈이 듦** | 사람이 허락했을 때만 |
 | 화면(e2e) | `tests/e2e/` | `python -m pytest tests/e2e` (Playwright) | 무료, 수 분 | ⑦ 운영 화면 |
 
@@ -40,7 +42,7 @@ testdata/
 
 ### 합성 도면 케이스 (`tools/make_test_dxf.py`가 만들 것)
 
-모듈 1 작업에서 아래 케이스를 코드로 생성하는 스크립트를 먼저 만듭니다. 샘플 없이도 도면 해석기를 개발·검증할 수 있게 하기 위함입니다. 모든 케이스는 **회사의 실제 작도 방식**([도면 읽기 규칙 v0.4](layer-rules.md))을 흉내 냅니다: 벽은 `wall`·`목공` 레이어의 열린 선 + `해치` 빗금, 문은 `F-DOOR`의 문짝 선 + 열림 호, 창은 `wid` 창틀 선, 가구는 `FUR` 선·블록 + `TEXT` 이름·치수 문자, 실 이름·천장고는 배치 공간 문자, 입면은 배치 공간 `입면선` + 회전 뷰포트, 도면틀은 `0.도면틀`.
+모듈 1 작업에서 아래 케이스를 코드로 생성하는 스크립트를 먼저 만듭니다. 샘플 없이도 도면 해석기를 개발·검증할 수 있게 하기 위함입니다. 모든 케이스는 **회사의 실제 작도 방식**([도면 읽기 규칙 v0.5](layer-rules.md))을 흉내 냅니다: 벽은 `wall`·`목공` 레이어의 열린 선 + `해치` 빗금, 문은 `F-DOOR`의 문짝 선 + 열림 호, 창은 `wid` 창틀 선, 가구는 `FUR` 선·블록 + `TEXT` 이름·치수 문자, 실 이름·천장고는 배치 공간 문자, 입면은 배치 공간 `입면선` + 회전 뷰포트, 도면틀은 `0.도면틀`.
 
 | 파일 | 내용 | 확인하는 것 |
 |---|---|---|
@@ -64,7 +66,20 @@ testdata/
 
 ### 샘플 프로젝트 (추후 제공)
 
-실제 도면은 `testdata/samples/`에 둡니다 (Git 제외). 받은 것: 도면 1(사무실, 2.5MB, 평면·천장·입면 9장), 도면 2(주거, 46MB, 구조도·평면도·천장도·도배마감·패턴도·입면·조명 기호표). 추가 도면은 더 받지 않습니다. 받은 뒤:
+실제 도면은 `testdata/samples/`에 둡니다 (Git 제외). 받은 것: 도면 1(사무실, 2.5MB, 평면·천장·입면 9장), 도면 2(주거, 46MB, 구조도·평면도·천장도·도배마감·패턴도·입면·조명 기호표). 추가 도면은 더 받지 않습니다.
+
+원본 위치와 준비 방법 (Claude Code 작업 환경 포함):
+
+| 도면 | 원본 위치 (프로젝트 공유 폴더) | `testdata/samples/`에 둘 이름 |
+|---|---|---|
+| 도면 1 (사무실) | `/mnt/project-files/uploads/hearth/6ac0cff5-3904-4f98-9a38-a48385e6399c` | `office01/drawings/office01.dwg` |
+| 도면 2 (주거) | `/mnt/project-files/현대슈퍼빌0625.dwg` | `residence01/drawings/residence01.dwg` |
+
+- 공유 폴더가 없는 환경에서는 사람에게 파일을 받아 같은 이름으로 둡니다
+- DWG→DXF 변환기: Linux·WSL·클라우드 작업 환경은 `tools/setup_libredwg.sh`로 LibreDWG `dwg2dxf`(0.15)를 빌드합니다 (약 5분). 0.13.x가 만든 DXF는 `ezdxf.recover`가 읽지 못하는 것을 확인했습니다. Windows 사무실 PC는 ODA File Converter를 씁니다
+- 실제 도면을 쓰는 테스트는 파일이나 변환기가 없으면 건너뜁니다 (CI에는 실제 도면이 없음)
+
+받은 도면은:
 1. 도면은 **고치지 않고** 그대로 해석해 안 읽히는 부분을 대응표·해석기 쪽에서 맞춤 (디자이너에게 도면 정리를 부탁하지 않음)
 2. 해석 결과를 디자이너가 검토해 `testdata/samples/<project>/expected_scene.json`으로 확정 (골든 파일, Git 제외)
 3. 이후 회귀 테스트에 사용 (`tests/unit/plan_parser/test_sample.py`, 파일이 없으면 건너뜀)
