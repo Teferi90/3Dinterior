@@ -1,0 +1,304 @@
+# 내 Windows PC에서 지금까지 만든 기능 확인하기
+
+이 문서는 개발자가 아니어도 Windows PC에서 **도면 해석기(①)** 와 **장면 조립기(④)** 를 직접 돌려 보고 결과를 확인할 수 있도록 순서대로 적은 안내입니다. 명령은 모두 **PowerShell**에 복사해 붙여 넣으면 됩니다.
+
+> 지금 확인할 수 있는 것 (2주차 기준)
+> - 도면(DXF·DWG) → 장면 명세(JSON) + 해석 보고서(HTML)
+> - 장면 명세 → Blender 파일(.blend) + 위에서 본 미리보기 그림(PNG), 카메라 시점 미리보기
+> - 자동 테스트 (단위 테스트, Blender 테스트)
+>
+> 아직 안 되는 것: 사진→3D 가구, 에셋 라이브러리, 클라우드 투시도 렌더, 비교 이미지, 웹 화면. 그래서 마감은 임시 단색, 가구는 회색 상자로 보입니다.
+
+## 0. 필요한 것 한눈에 보기
+
+| 설치할 것 | 왜 필요한가 | 필수 여부 |
+|---|---|---|
+| Git for Windows | 코드 받기 (ZIP으로 받으면 생략 가능) | 권장 |
+| Python 3.13 (64비트) | 해석기·조립기 실행 | 필수 |
+| Blender 5.2 LTS | 3D 장면·미리보기 만들기, .blend 열어 보기 | 필수 (조립기 확인 시) |
+| ODA File Converter | DWG를 DXF로 바꾸기 | 실제 DWG 도면을 쓸 때만 |
+
+디스크 여유는 약 3GB 있으면 충분합니다.
+
+## 1. 프로그램 설치
+
+### 1-1. Python 3.13
+
+1. https://www.python.org/downloads/windows/ 에서 **Python 3.13.x – Windows installer (64-bit)** 를 받습니다.
+2. 설치 첫 화면 아래의 **"Add python.exe to PATH"** 에 꼭 체크하고 **Install Now** 를 누릅니다.
+3. 확인: 시작 메뉴에서 **PowerShell**을 열고 아래를 입력합니다. `Python 3.13.x`가 나오면 성공입니다.
+
+   ```powershell
+   python --version
+   ```
+
+### 1-2. Git for Windows (권장)
+
+1. https://git-scm.com/download/win 에서 받아 기본 설정 그대로 설치합니다.
+2. 확인: 새 PowerShell 창에서 `git --version`
+
+### 1-3. Blender 5.2 LTS
+
+1. https://www.blender.org/download/lts/ 에서 **Blender 5.2 LTS – Windows Installer** 를 받아 기본 설정으로 설치합니다.
+2. 기본 설치 위치는 `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe` 입니다. 다른 곳에 설치했다면 그 경로를 적어 둡니다.
+
+### 1-4. ODA File Converter (실제 DWG 도면을 쓸 때만)
+
+1. https://www.opendesign.com/guestfiles/oda_file_converter 에서 **Windows 64-bit** 버전을 받아 설치합니다 (무료).
+2. 설치된 실행 파일 위치를 확인합니다. 보통 `C:\Program Files\ODA\ODAFileConverter 26.x.x\ODAFileConverter.exe` 처럼 버전 번호가 붙은 폴더입니다. 파일 탐색기에서 `C:\Program Files\ODA` 를 열어 정확한 폴더 이름을 확인해 두세요.
+
+## 2. 코드 받기
+
+1·2주차 코드는 아직 main에 합쳐지지 않았습니다. 2주차 PR(#5)이 1주차 PR(#4) 위에 쌓여 있으므로, **2주차 브랜치 하나만 받으면 1·2주차가 모두 들어 있습니다.**
+
+- 받을 브랜치: **`claude/project-thread-kjmb30`** (2주차, PR #5)
+- 이 안내 문서가 들어 있는 브랜치 `claude/project-thread-qlti8c` 를 받아도 같은 코드에 이 문서가 더해진 것이라 똑같이 동작합니다.
+- PR #4·#5가 main에 합쳐진 뒤에는 `main` 을 받으면 됩니다.
+
+### 방법 A. Git으로 받기 (권장, 나중에 새 코드 받기 쉬움)
+
+```powershell
+cd $HOME
+git clone -b claude/project-thread-kjmb30 https://github.com/teferi90/3dinterior.git
+cd 3dinterior
+```
+
+저장소가 비공개라 처음에 GitHub 로그인 창이 뜹니다. 로그인하면 됩니다.
+
+나중에 새 코드를 받을 때:
+
+```powershell
+cd $HOME\3dinterior
+git pull
+```
+
+### 방법 B. ZIP으로 받기
+
+1. 브라우저에서 GitHub에 로그인하고 https://github.com/teferi90/3dinterior/tree/claude/project-thread-kjmb30 를 엽니다.
+2. 초록색 **Code** 버튼 → **Download ZIP**.
+3. 압축을 `C:\Users\<내 이름>\3dinterior` 에 풉니다 (폴더 안에 바로 `README.md`, `src` 가 보여야 합니다).
+4. PowerShell에서 `cd $HOME\3dinterior`
+
+> 아래 명령은 모두 **`3dinterior` 폴더 안에서** 실행합니다.
+
+## 3. 처음 한 번만 하는 준비
+
+### 3-1. PowerShell 스크립트 실행 허용 (한 번만)
+
+가상 환경을 켜는 스크립트가 막히지 않도록 내 계정에만 허용합니다.
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+물어보면 `Y` 를 입력합니다.
+
+### 3-2. 가상 환경 만들고 프로그램 설치
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -e ".[dev]"
+```
+
+성공하면 줄 맨 앞에 `(.venv)` 가 붙습니다. **새 PowerShell 창을 열 때마다** `cd $HOME\3dinterior` 후 `.\.venv\Scripts\Activate.ps1` 를 다시 실행해야 합니다.
+
+확인:
+
+```powershell
+interior3d --help
+```
+
+### 3-3. 설정 파일 만들기 (Blender·ODA 위치 알려 주기)
+
+```powershell
+Copy-Item config\settings.example.toml config\settings.toml
+notepad config\settings.toml
+```
+
+메모장에서 맨 아래 `[paths]` 부분의 두 줄을 내 PC 경로로 고치고 저장합니다. **경로는 작은따옴표(')로 감싸야 합니다** (큰따옴표를 쓰면 `\` 때문에 오류가 납니다).
+
+```toml
+oda_converter = 'C:\Program Files\ODA\ODAFileConverter 26.10.0\ODAFileConverter.exe'
+blender_bin = 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe'
+```
+
+- ODA 폴더 이름의 버전 번호는 1-4에서 확인한 것으로 바꿉니다.
+- `config\settings.toml` 은 Git에 올라가지 않는 내 PC 전용 파일입니다.
+- 이 설정 파일 편집은 개발 단계 확인용입니다. 실제 디자이너 작업에서는 운영 화면에서 처리하도록 만들 예정입니다.
+
+## 4. 자동 테스트 돌려 보기
+
+### 4-1. 단위 테스트 (약 15초, 무료)
+
+```powershell
+python -m pytest
+```
+
+마지막 줄에 `131 passed, 1 skipped` 처럼 **failed 가 없으면** 정상입니다.
+
+모듈 하나만: `python -m pytest tests\unit\plan_parser` (해석기), `python -m pytest tests\unit\scene_builder` (조립기).
+
+### 4-2. Blender 테스트 (선택, 1분 안팎)
+
+Blender 안의 Python에 이 프로젝트를 한 번 설치해야 합니다. `C:\Program Files` 아래를 고치므로 **PowerShell을 "관리자 권한으로 실행"** 해서 아래를 실행합니다.
+
+```powershell
+cd $HOME\3dinterior
+$bpy = "C:\Program Files\Blender Foundation\Blender 5.2\5.2\python\bin\python.exe"
+& $bpy -m ensurepip
+& $bpy -m pip install -e .
+```
+
+그다음 (관리자 창이 아니어도 됨):
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --background --factory-startup --python-exit-code 1 --python tests\blender\run_tests.py
+```
+
+마지막에 `7 passed, 0 failed` 가 나오면 정상입니다.
+
+> `pytest -m live` 는 실제 유료 API를 부르는 테스트라 실행하지 마세요 (지금은 해당 테스트도 없습니다).
+
+## 5. 시험용 도면으로 해석기·조립기 돌려 보기
+
+저장소에 들어 있는 가짜 도면(`testdata\synthetic\dxf\c01 ~ c17`)을 씁니다. 결과 파일이 저장소 파일과 섞이지 않게 작업 폴더에 복사해서 씁니다 (`testdata\samples` 는 Git에 올라가지 않는 폴더입니다).
+
+```powershell
+New-Item -ItemType Directory -Force testdata\samples | Out-Null
+Copy-Item testdata\synthetic\dxf\c02_two_rooms.dxf testdata\samples\
+```
+
+### 5-1. 도면 해석 (①)
+
+```powershell
+interior3d parse testdata\samples\c02_two_rooms.dxf
+```
+
+화면 예시:
+
+```
+벽 5, 문 2, 창 1, 실 2 (경고 5건, 오류 0건)
+장면 명세: testdata\samples\c02_two_rooms.scene.json
+보고서: testdata\samples\c02_two_rooms.report.html
+```
+
+보고서 열기 (브라우저로 열립니다. 평면 그림, 찾은 벽·문·창·실, 경고 목록이 있습니다):
+
+```powershell
+start testdata\samples\c02_two_rooms.report.html
+```
+
+### 5-2. 3D 장면 만들기 + 위에서 본 미리보기 (④)
+
+```powershell
+interior3d assemble testdata\samples\c02_two_rooms.scene.json --preview
+```
+
+화면 예시:
+
+```
+객체 16개, 조립 0.0초
+.blend: testdata\samples\blend\rev-0000.blend
+미리보기 overview: ...\testdata\samples\renders\rev-0000\preview_overview.png (1.6초)
+```
+
+결과 열기:
+
+```powershell
+start testdata\samples\renders\rev-0000\preview_overview.png
+start testdata\samples\blend\rev-0000.blend
+```
+
+`.blend` 는 Blender로 열립니다. 오른쪽 위 목록(Outliner)에서 `W-001`, `R-001` 같은 이름으로 벽·실·문을 찾을 수 있습니다.
+
+### 5-3. 카메라 시점 미리보기
+
+도면에 시점(카메라)이 있으면 그 시점으로 그림을 만듭니다. 카메라 id 는 보고서 또는 장면 명세 JSON의 `cameras` 에 있습니다 (c02 에는 `CAM-01`, `CAM-02`).
+
+```powershell
+interior3d preview testdata\samples\c02_two_rooms.scene.json --camera CAM-01
+start testdata\samples\renders\rev-0000\preview_CAM-01.png
+```
+
+### 다른 시험 도면
+
+| 파일 | 내용 |
+|---|---|
+| c01_box_room | 방 하나 |
+| c03_l_shape | ㄱ자 방 |
+| c06_doors | 여러 종류의 문 |
+| c07_furniture | 가구 |
+| c13_builtins | 붙박이장 |
+| c14_floor_pattern | 바닥 타일 무늬 |
+| c16_ceiling_lights | 천장 조명 |
+
+위 5-1~5-3 명령에서 파일 이름만 바꾸면 됩니다. 각 도면의 정답은 `testdata\synthetic\expected\` 에 있습니다.
+
+## 6. 실제 회사 도면으로 돌려 보기
+
+1. 도면을 작업 폴더에 복사합니다. 파일 이름에 한글이 있어 문제가 생기면 영문 이름으로 바꿔 복사해 보세요.
+
+   ```powershell
+   Copy-Item "C:\도면폴더\현대슈퍼빌0625.dwg" testdata\samples\hyundai.dwg
+   ```
+
+2. 해석합니다. DWG는 ODA File Converter로 자동 변환됩니다 (3-3 설정 필요). 큰 도면은 **1~2분** 걸립니다.
+
+   ```powershell
+   interior3d parse testdata\samples\hyundai.dwg
+   start testdata\samples\hyundai.report.html
+   ```
+
+3. 보고서의 **"평면 후보"** 표를 봅니다. 시스템이 고른 평면(✔)이 최종 평면이 아니면 맞는 후보 번호로 다시 해석합니다.
+
+   ```powershell
+   interior3d parse testdata\samples\hyundai.dwg --plan-candidate 2
+   ```
+
+4. 3D 장면과 미리보기:
+
+   ```powershell
+   interior3d assemble testdata\samples\hyundai.scene.json --preview
+   start testdata\samples\renders\rev-0000\preview_overview.png
+   ```
+
+   도면에 시점 기호가 있으면 `interior3d preview testdata\samples\hyundai.scene.json --camera CAM-01` 처럼 시점 그림도 만들 수 있습니다.
+
+> ODA를 설정하기 어렵다면: ODA File Converter 프로그램 창을 직접 열어 DWG를 DXF(ACAD2018)로 변환한 뒤, 만든 `.dxf` 파일로 2번부터 하면 됩니다.
+
+## 7. (참고) 프로젝트 관리자 명령
+
+여러 단계를 이어서 관리하는 ⑧ 프로젝트 관리자도 일부 확인할 수 있습니다. 지금은 에셋 라이브러리(③)가 아직 없어서 **"가구·마감 지정, 에셋 준비" 단계에서 멈추는 것이 정상**입니다.
+
+```powershell
+interior3d project create "시험 2실" --id test-two --drawing testdata\synthetic\dxf\c02_two_rooms.dxf
+interior3d project run test-two
+interior3d project confirm test-two review_warnings
+interior3d project status test-two
+```
+
+결과는 `data\projects\test-two\` 에 쌓입니다 (`scene\rev-0000.json`, `input\...report.html`).
+
+## 8. 결과 파일 위치 정리
+
+| 무엇 | 어디 |
+|---|---|
+| 장면 명세 JSON | 도면 옆 `<도면이름>.scene.json` |
+| 해석 보고서 | 도면 옆 `<도면이름>.report.html` |
+| Blender 파일 | 장면 명세 옆 `blend\rev-0000.blend` |
+| 미리보기 그림 | 장면 명세 옆 `renders\rev-0000\preview_overview.png`, `preview_CAM-01.png` |
+| 프로젝트 관리자 결과 | `data\projects\<프로젝트 id>\` |
+
+## 9. 자주 나는 문제
+
+| 화면 메시지 | 해결 |
+|---|---|
+| `python` 을 찾을 수 없음 / Microsoft Store가 열림 | Python 설치 때 "Add python.exe to PATH" 를 빠뜨렸습니다. Python을 다시 설치하면서 체크하세요. |
+| `Activate.ps1 ... 이 시스템에서 스크립트를 실행할 수 없으므로` | 3-1 명령을 실행하세요. |
+| `interior3d` 를 찾을 수 없음 | 가상 환경이 꺼져 있습니다. `.\.venv\Scripts\Activate.ps1` |
+| `Blender를 찾지 못했습니다` | 3-3의 `blender_bin` 경로를 확인하세요 (작은따옴표, 실제 파일 위치). |
+| `DWG 변환기를 찾을 수 없습니다` | 3-3의 `oda_converter` 경로를 확인하거나, 6번 끝의 수동 변환 방법을 쓰세요. |
+| 설정 파일 오류 (`Invalid ... escape`) | 경로를 큰따옴표로 감쌌습니다. 작은따옴표로 바꾸세요. |
+| `Blender 실행이 실패했습니다` | 아래 붙은 기록을 그대로 복사해 개발 담당(Claude)에게 전달해 주세요. |
