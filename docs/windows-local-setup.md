@@ -172,66 +172,108 @@ $bpy = "C:\Program Files\Blender Foundation\Blender 5.2\5.2\python\bin\python.ex
 
 ## 5. 시험용 도면으로 해석기·조립기 돌려 보기
 
-저장소에 들어 있는 가짜 도면(`testdata\synthetic\dxf\c01 ~ c17`)을 씁니다. 결과 파일이 저장소 파일과 섞이지 않게 작업 폴더에 복사해서 씁니다 (`testdata\samples` 는 Git에 올라가지 않는 폴더입니다).
+### 5-0. 먼저 알아 둘 것: 명령 세 개와 파일 위치
 
-```powershell
-New-Item -ItemType Directory -Force testdata\samples | Out-Null
-Copy-Item testdata\synthetic\dxf\c02_two_rooms.dxf testdata\samples\
+지금 쓸 수 있는 명령은 세 개이고, **앞 명령의 결과 파일이 다음 명령의 입력**이 됩니다.
+
+```
+도면 파일(.dwg/.dxf) ──parse──▶ 장면 명세(.scene.json) + 보고서(.report.html)
+                                      │
+                                      ├──assemble──▶ 3D 파일(.blend) + 위에서 본 그림(.png)
+                                      └──preview───▶ 카메라 시점 그림(.png)
 ```
 
-### 5-1. 도면 해석 (①)
+| 명령 | 하는 일 | 쓰는 법 |
+|---|---|---|
+| `interior3d parse` | **도면 해석기(①)**. 도면을 읽어 벽·문·창·실·가구·마감을 찾고, 그 결과를 "장면 명세"(3D를 만들기 위한 설계 자료, JSON 파일)와 사람이 읽는 보고서(HTML)로 저장합니다. | `interior3d parse "도면 파일 경로"` |
+| `interior3d assemble` | **장면 조립기(④)**. parse가 만든 장면 명세를 Blender에 넘겨 실제 3D 장면을 만들고 .blend 파일로 저장합니다. `--preview` 를 붙이면 천장을 걷어 내고 위에서 내려다본 그림(PNG)도 만듭니다. Blender 창은 뜨지 않고 뒤에서 돌아갑니다. | `interior3d assemble "장면 명세 경로" --preview` |
+| `interior3d preview` | 장면 명세로 **도면에 있는 카메라 시점**의 그림만 만듭니다. | `interior3d preview "장면 명세 경로" --camera CAM-01` |
+
+파일 위치 규칙:
+
+- **도면 파일은 아무 폴더에 있어도 됩니다.** 바탕화면, 문서, USB, 회사 공유 폴더 모두 괜찮습니다. 명령 뒤에 그 파일의 **전체 경로**를 적으면 됩니다.
+- **결과 파일은 도면과 같은 폴더에 생깁니다.** 도면이 `D:\도면\현대.dwg` 이면 `D:\도면\현대.scene.json`, `D:\도면\현대.report.html` 이 생기고, assemble 결과는 그 옆 `blend\`, `renders\` 폴더에 생깁니다.
+- **도면 하나에 폴더 하나**를 쓰세요. assemble 결과 파일 이름이 `rev-0000.blend` 처럼 도면과 상관없이 정해지므로, 한 폴더에서 도면 두 개를 조립하면 먼저 만든 결과를 덮어씁니다.
+- 경로에 **띄어쓰기나 한글**이 있으면 경로 전체를 **큰따옴표(")** 로 감쌉니다. 항상 감싸 두면 실수가 없습니다.
+- 명령은 PowerShell이 **어느 폴더에 있든** 됩니다. 다만 줄 앞에 `(.venv)` 가 보여야 합니다 (없으면 `cd $HOME\3dinterior` 후 `.\.venv\Scripts\Activate.ps1`).
+
+경로를 쉽게 얻는 법: 파일 탐색기에서 도면 파일을 **오른쪽 클릭 → "경로로 복사"** (Windows 10은 **Shift + 오른쪽 클릭**) 하면 큰따옴표로 감싼 전체 경로가 복사됩니다. PowerShell에 `interior3d parse ` 까지 치고 한 칸 띈 뒤 **마우스 오른쪽 클릭**(또는 Ctrl+V)으로 붙여 넣으면 됩니다.
+
+### 5-1. 시험 도면을 작업 폴더에 복사
+
+시험 도면 17개는 저장소의 `testdata\synthetic\dxf\` 에 있습니다 (`c01_box_room.dxf` ~ `c17_names_from_elevation.dxf`). 저장소 파일과 섞이지 않게 **문서 폴더 아래 작업 폴더**로 복사해서 씁니다. 아래는 2실짜리 시험 도면 c02 예시입니다.
 
 ```powershell
-interior3d parse testdata\samples\c02_two_rooms.dxf
+New-Item -ItemType Directory -Force "$HOME\Documents\3d-test\c02" | Out-Null
+Copy-Item "$HOME\3dinterior\testdata\synthetic\dxf\c02_two_rooms.dxf" "$HOME\Documents\3d-test\c02\"
 ```
 
-화면 예시:
+`$HOME` 은 `C:\Users\<내 이름>` 을 뜻합니다. 파일 탐색기에서 **문서 → 3d-test → c02** 폴더를 열어 두면 결과 파일이 생기는 것을 바로 볼 수 있습니다.
+
+### 5-2. 도면 해석 (parse)
+
+```powershell
+interior3d parse "$HOME\Documents\3d-test\c02\c02_two_rooms.dxf"
+```
+
+몇 초 뒤 이렇게 나옵니다:
 
 ```
 벽 5, 문 2, 창 1, 실 2 (경고 5건, 오류 0건)
-장면 명세: testdata\samples\c02_two_rooms.scene.json
-보고서: testdata\samples\c02_two_rooms.report.html
+장면 명세: C:\Users\<내 이름>\Documents\3d-test\c02\c02_two_rooms.scene.json
+보고서: C:\Users\<내 이름>\Documents\3d-test\c02\c02_two_rooms.report.html
 ```
 
-보고서 열기 (브라우저로 열립니다. 평면 그림, 찾은 벽·문·창·실, 경고 목록이 있습니다):
+- 첫 줄은 찾은 개수입니다. **오류 0건**이면 다음 단계로 갈 수 있습니다. 경고는 "확인해 보세요" 수준이라 있어도 진행됩니다.
+- 보고서를 엽니다 (브라우저로 열립니다). 파일 탐색기에서 `.report.html` 을 더블클릭해도 됩니다.
+
+  ```powershell
+  start "$HOME\Documents\3d-test\c02\c02_two_rooms.report.html"
+  ```
+
+  보고서에는 **찾은 벽·문·창·실을 겹쳐 그린 평면 그림**, **경고 목록**(무엇을 못 읽었는지, 도면 어디인지), 실 목록(이름, 면적, 바닥·벽 마감, 천장고), 입면도 목록, 평면 후보 표가 있습니다.
+
+### 5-3. 3D 장면 만들기 + 위에서 본 그림 (assemble)
+
+parse가 만든 **`.scene.json` 파일**을 넣습니다 (도면 파일이 아닙니다).
 
 ```powershell
-start testdata\samples\c02_two_rooms.report.html
-```
-
-### 5-2. 3D 장면 만들기 + 위에서 본 미리보기 (④)
-
-```powershell
-interior3d assemble testdata\samples\c02_two_rooms.scene.json --preview
+interior3d assemble "$HOME\Documents\3d-test\c02\c02_two_rooms.scene.json" --preview
 ```
 
 화면 예시:
 
 ```
-객체 16개, 조립 0.0초
-.blend: testdata\samples\blend\rev-0000.blend
-미리보기 overview: ...\testdata\samples\renders\rev-0000\preview_overview.png (1.6초)
+객체 16개, 조립 0.1초
+.blend: C:\Users\<내 이름>\Documents\3d-test\c02\blend\rev-0000.blend
+미리보기 overview: C:\Users\<내 이름>\Documents\3d-test\c02\renders\rev-0000\preview_overview.png (1.6초)
 ```
 
 결과 열기:
 
 ```powershell
-start testdata\samples\renders\rev-0000\preview_overview.png
-start testdata\samples\blend\rev-0000.blend
+start "$HOME\Documents\3d-test\c02\renders\rev-0000\preview_overview.png"
+start "$HOME\Documents\3d-test\c02\blend\rev-0000.blend"
 ```
 
-`.blend` 는 Blender로 열립니다. 오른쪽 위 목록(Outliner)에서 `W-001`, `R-001` 같은 이름으로 벽·실·문을 찾을 수 있습니다.
+- PNG는 천장을 걷어 내고 위에서 내려다본 그림입니다. 마감은 임시 단색, 가구는 회색 상자입니다 (에셋 라이브러리 전이라 정상).
+- `.blend` 는 Blender가 열립니다. 마우스 가운데 버튼 드래그로 돌려 볼 수 있고, 오른쪽 위 목록(Outliner)에서 `W-001`(벽), `R-001`(실), `D-001`(문) 같은 이름으로 객체를 찾을 수 있습니다. 이 이름은 보고서의 id와 같습니다.
+- `--preview` 를 빼면 .blend만 만들고 그림은 만들지 않습니다.
 
-### 5-3. 카메라 시점 미리보기
+### 5-4. 카메라 시점 그림 (preview)
 
-도면에 시점(카메라)이 있으면 그 시점으로 그림을 만듭니다. 카메라 id 는 보고서 또는 장면 명세 JSON의 `cameras` 에 있습니다 (c02 에는 `CAM-01`, `CAM-02`).
+도면에 시점(카메라) 기호가 있으면 그 자리에서 본 그림을 만듭니다. 카메라 이름은 `.scene.json` 파일을 메모장으로 열어 `"cameras"` 부분을 보면 `CAM-01`, `CAM-02` 처럼 나옵니다 (c02에는 둘 다 있습니다). 없는 이름을 주면 오류가 나니, 모르면 `CAM-01` 로 먼저 해 보세요.
 
 ```powershell
-interior3d preview testdata\samples\c02_two_rooms.scene.json --camera CAM-01
-start testdata\samples\renders\rev-0000\preview_CAM-01.png
+interior3d preview "$HOME\Documents\3d-test\c02\c02_two_rooms.scene.json" --camera CAM-01
+start "$HOME\Documents\3d-test\c02\renders\rev-0000\preview_CAM-01.png"
 ```
 
+`--camera CAM-01 --camera CAM-02` 처럼 여러 개를 한 번에 줄 수도 있습니다. 카메라가 없는 도면이면 이 단계는 건너뛰고 5-3의 위에서 본 그림만 봅니다.
+
 ### 다른 시험 도면
+
+새 도면마다 **폴더를 새로** 만들고 5-1~5-4에서 폴더 이름과 파일 이름만 바꿉니다.
 
 | 파일 | 내용 |
 |---|---|
@@ -243,39 +285,62 @@ start testdata\samples\renders\rev-0000\preview_CAM-01.png
 | c14_floor_pattern | 바닥 타일 무늬 |
 | c16_ceiling_lights | 천장 조명 |
 
-위 5-1~5-3 명령에서 파일 이름만 바꾸면 됩니다. 각 도면의 정답은 `testdata\synthetic\expected\` 에 있습니다.
+각 도면의 정답은 `testdata\synthetic\expected\` 에 있습니다.
 
 ## 6. 실제 회사 도면으로 돌려 보기
 
-1. 도면을 작업 폴더에 복사합니다. 파일 이름에 한글이 있어 문제가 생기면 영문 이름으로 바꿔 복사해 보세요.
+순서는 5와 똑같습니다. 다른 점은 **DWG 파일을 DXF로 미리 바꾸지 않고 parse 명령 뒤에 DWG 파일 경로를 그대로 적는다**는 것뿐입니다. parse가 ODA File Converter를 뒤에서 불러 DXF로 바꾼 뒤 읽습니다. 원본 DWG는 바뀌지 않습니다.
+
+### 6-1. 작업 폴더 만들고 도면 복사
+
+원본 도면 폴더를 그대로 써도 되지만, 결과 파일이 원본 옆에 섞이지 않게 작업 폴더에 복사하는 것을 권합니다. 예: 현대슈퍼빌 도면이 `D:\도면\현대슈퍼빌0625.dwg` 에 있다면
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\Documents\3d-test\hyundai" | Out-Null
+Copy-Item "D:\도면\현대슈퍼빌0625.dwg" "$HOME\Documents\3d-test\hyundai\"
+```
+
+`D:\도면\현대슈퍼빌0625.dwg` 부분은 "경로로 복사"로 얻은 실제 경로로 바꿉니다. 파일 탐색기에서 끌어다 놓아 복사해도 됩니다.
+
+### 6-2. 해석 (parse)
+
+```powershell
+interior3d parse "$HOME\Documents\3d-test\hyundai\현대슈퍼빌0625.dwg"
+start "$HOME\Documents\3d-test\hyundai\현대슈퍼빌0625.report.html"
+```
+
+- 큰 도면은 **1~2분** 걸립니다. 그동안 화면에 아무것도 안 나와도 정상입니다.
+- 결과: 같은 폴더에 `현대슈퍼빌0625.scene.json`, `현대슈퍼빌0625.report.html`
+
+보고서에서 볼 것:
+
+1. **평면 후보 표.** 한 DWG 안에 실측 평면, 철거 평면, 최종 평면 등 여러 평면이 있으면 시스템이 최종 평면 하나를 골라 ✔ 표시합니다. 평면 그림이 최종 평면이 아니면, 표에서 맞는 후보 번호를 찾아 다시 해석합니다.
 
    ```powershell
-   Copy-Item "C:\도면폴더\현대슈퍼빌0625.dwg" testdata\samples\hyundai.dwg
+   interior3d parse "$HOME\Documents\3d-test\hyundai\현대슈퍼빌0625.dwg" --plan-candidate 2
    ```
 
-2. 해석합니다. DWG는 ODA File Converter로 자동 변환됩니다 (기본 위치가 아니면 3-3 설정). 큰 도면은 **1~2분** 걸립니다.
+2. **평면 그림**에서 벽·문·창이 도면과 맞는지, 실 이름이 제대로 붙었는지.
+3. **경고 목록**. 못 읽은 것과 그 위치가 나옵니다. 이상한 점은 보고서 화면을 캡처해 알려 주시면 해석기를 고칩니다 (도면을 고치실 필요는 없습니다).
 
-   ```powershell
-   interior3d parse testdata\samples\hyundai.dwg
-   start testdata\samples\hyundai.report.html
-   ```
+### 6-3. 3D 장면과 그림 (assemble, preview)
 
-3. 보고서의 **"평면 후보"** 표를 봅니다. 시스템이 고른 평면(✔)이 최종 평면이 아니면 맞는 후보 번호로 다시 해석합니다.
+```powershell
+interior3d assemble "$HOME\Documents\3d-test\hyundai\현대슈퍼빌0625.scene.json" --preview
+start "$HOME\Documents\3d-test\hyundai\renders\rev-0000\preview_overview.png"
+```
 
-   ```powershell
-   interior3d parse testdata\samples\hyundai.dwg --plan-candidate 2
-   ```
+도면에 시점 기호가 있으면 (`.scene.json` 의 `"cameras"` 확인):
 
-4. 3D 장면과 미리보기:
+```powershell
+interior3d preview "$HOME\Documents\3d-test\hyundai\현대슈퍼빌0625.scene.json" --camera CAM-01
+```
 
-   ```powershell
-   interior3d assemble testdata\samples\hyundai.scene.json --preview
-   start testdata\samples\renders\rev-0000\preview_overview.png
-   ```
+### 6-4. 잘 안 될 때
 
-   도면에 시점 기호가 있으면 `interior3d preview testdata\samples\hyundai.scene.json --camera CAM-01` 처럼 시점 그림도 만들 수 있습니다.
-
-> ODA를 설정하기 어렵다면: ODA File Converter 프로그램 창을 직접 열어 DWG를 DXF(ACAD2018)로 변환한 뒤, 만든 `.dxf` 파일로 2번부터 하면 됩니다.
+- `DWG 변환기를 찾을 수 없습니다`: ODA File Converter가 설치되지 않았거나 기본 위치가 아닙니다 (1-4, 3-3).
+- 한글 파일 이름에서 변환이 실패하면 작업 폴더의 복사본 이름을 영문으로 바꿔 다시 해 보세요 (예: `hyundai.dwg`).
+- 변환을 직접 하고 싶다면: 시작 메뉴에서 **ODA File Converter** 를 열고, 입력 폴더 = DWG가 있는 폴더, 출력 폴더 = 작업 폴더, Output version = **ACAD2018**, Output file type = **DXF** 로 두고 Start를 누릅니다. 그다음 만들어진 `.dxf` 파일 경로로 6-2부터 하면 됩니다.
 
 ## 7. (참고) 프로젝트 관리자 명령
 
