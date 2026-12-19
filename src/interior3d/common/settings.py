@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import tomllib
 from collections.abc import Mapping
 from functools import lru_cache
@@ -114,6 +115,50 @@ class Settings:
         return SecretStr(value)
 
 
+#: 이 환경변수가 "1"이면 저장소의 `config/settings.toml`·`.env`(이 PC 전용 값)를 읽지 않는다.
+#: 단위 테스트가 사람의 PC 설정에 흔들리지 않게 `tests/conftest.py`가 켠다.
+SKIP_LOCAL_ENV = "INTERIOR3D_SKIP_LOCAL_SETTINGS"
+
+
+class SettingsError(ValueError):
+    """설정 파일을 읽지 못함. `message_ko`는 사용자에게 그대로 보여 준다."""
+
+    def __init__(self, message_ko: str) -> None:
+        super().__init__(message_ko)
+        self.message_ko = message_ko
+
+
+def _hint_for_line(line: str) -> str:
+    """잘못된 설정 줄에서 흔한 실수를 찾아 고칠 방법을 돌려준다."""
+    value = line.split("=", 1)[1].split("#", 1)[0].strip() if "=" in line else ""
+    if re.match(r'^(""|\'\')\s*\S', value):
+        return '원래 있던 "" 를 지우고 그 자리에 경로를 넣어 주세요.'
+    if value.startswith('"') and "\\" in value:
+        return "Windows 경로는 큰따옴표(\") 대신 작은따옴표(')로 감싸 주세요."
+    if value and value[0] not in "\"'[{-+0123456789tf":
+        return "경로·글자 값은 작은따옴표(')로 감싸 주세요."
+    return "값을 따옴표로 한 번만 감쌌는지, 줄 끝에 다른 글자가 붙지 않았는지 확인해 주세요."
+
+
+def _read_toml(path: Path) -> dict[str, Any]:
+    """TOML 파일을 읽는다. 문법이 틀리면 줄 번호와 고칠 방법이 담긴 SettingsError."""
+    text = path.read_text(encoding="utf-8-sig")
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        m = re.search(r"line (\d+), column (\d+)", str(e))
+        lineno = int(m.group(1)) if m else 0
+        lines = text.splitlines()
+        bad = lines[lineno - 1] if 0 < lineno <= len(lines) else ""
+        where = f" {lineno}번째 줄" if lineno else ""
+        raise SettingsError(
+            f"설정 파일 {path} 의{where}에 문법 오류가 있습니다.\n"
+            f"  문제의 줄: {bad.strip()}\n"
+            f"  고칠 방법: {_hint_for_line(bad)}\n"
+            f"  올바른 예: blender_bin = 'C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe'"
+        ) from e
+
+
 def load_settings(
     path: Path | None = None,
     *,
@@ -123,21 +168,25 @@ def load_settings(
     """설정을 읽는다.
 
     순서: 기본값 = `config/settings.example.toml`, 그 위에 `config/settings.toml`(있으면) 또는 `path`.
+    파일 문법이 틀리면 `SettingsError`(한국어 안내 포함).
     환경변수는 `os.environ` 위에 `<home>/.env`를 덧씌우지 않고, 없는 이름만 채운다.
     """
     home = (home or project_home(env)).resolve()
     example = home / "config" / "settings.example.toml"
     if not example.is_file():
         example = REPO_ROOT / "config" / "settings.example.toml"
-    data = tomllib.loads(example.read_text(encoding="utf-8"))
+    data = _read_toml(example)
     source = example
+    skip_local = os.environ.get(SKIP_LOCAL_ENV) == "1" and home == REPO_ROOT.resolve()
     override = path if path is not None else home / "config" / "settings.toml"
+    if path is None and skip_local:
+        override = home / "config" / "__skipped__.toml"
     if override.is_file():
-        data = _deep_merge(data, tomllib.loads(override.read_text(encoding="utf-8")))
+        data = _deep_merge(data, _read_toml(override))
         source = override
     elif path is not None:
         raise FileNotFoundError(f"설정 파일이 없습니다: {path}")
-    merged_env = read_dotenv(home / ".env")
+    merged_env = {} if skip_local else read_dotenv(home / ".env")
     merged_env.update(os.environ if env is None else env)
     log.debug("설정을 읽었습니다: %s", source)
     return Settings(data, home=home, source=source, env=merged_env)
