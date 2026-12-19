@@ -45,11 +45,25 @@ class AssembleOutcome:
         return [o["name"] for o in self.objects]
 
 
+def default_blender(env: dict[str, str]) -> str | None:
+    """Windows 기본 설치 위치의 blender.exe (5.2 우선, 없으면 가장 새 버전). `ProgramFiles`가 없으면 None."""
+    root = env.get("ProgramFiles")
+    if not root:
+        return None
+    found = sorted(Path(root).glob("Blender Foundation/Blender */blender.exe"))
+    preferred = [p for p in found if p.parent.name.startswith("Blender 5.2")]
+    pick = (preferred or found or [None])[-1]
+    return str(pick) if pick else None
+
+
 def blender_command(settings: Settings | None = None, env: dict[str, str] | None = None) -> list[str]:
-    """Blender 실행 명령 앞부분. 설정 `paths.blender_bin` > `BLENDER_BIN` > PATH의 blender > bpy가 있는 Python."""
+    """Blender 실행 명령 앞부분.
+
+    설정 `paths.blender_bin` > `BLENDER_BIN` > PATH의 blender > Windows 기본 설치 위치 > bpy가 있는 Python.
+    """
     env = dict(os.environ if env is None else env)
     get = (lambda k: settings.get("paths", k) or "") if settings is not None else (lambda k: "")
-    exe = get("blender_bin") or env.get("BLENDER_BIN") or shutil.which("blender")
+    exe = get("blender_bin") or env.get("BLENDER_BIN") or shutil.which("blender") or default_blender(env)
     if exe:
         return [
             exe,
@@ -64,12 +78,23 @@ def blender_command(settings: Settings | None = None, env: dict[str, str] | None
     py = get("blender_python") or env.get("BLENDER_PYTHON")
     if py:
         return [py, str(MAIN)]
-    raise BlenderError("Blender를 찾지 못했습니다. 설정의 Blender 경로(paths.blender_bin)를 확인해 주세요.")
+    raise BlenderError(
+        "Blender를 찾지 못했습니다. Blender 5.2 LTS를 설치해 주세요. 기본 위치(C:\\Program Files\\Blender Foundation)가 "
+        "아닌 곳에 설치했다면 설정의 Blender 경로(paths.blender_bin)를 적어 주세요."
+    )
 
 
 def _run(cmd: list[str], timeout: int) -> None:
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
     except subprocess.TimeoutExpired as e:
         raise BlenderError(f"Blender가 {timeout}초 안에 끝나지 않았습니다.") from e
     if proc.returncode != 0:
