@@ -55,7 +55,9 @@ def ensure_dxf(path: Path, settings: Settings, notices: Notices, work_dir: Path 
         shutil.copy2(path, src_dir / path.name)
         cmd = [str(exe), str(src_dir), str(out_dir), "ACAD2018", "DXF", "0", "1", path.name]
     log.info("DWG 변환: %s", " ".join(cmd[:1]))
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=False)
+    proc = subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, check=False
+    )
     if not out.is_file():
         raise RuntimeError(f"DWG 변환에 실패했습니다 ({kind}): {proc.stderr.strip()[:300]}")
     stderr = (proc.stderr or "").strip()

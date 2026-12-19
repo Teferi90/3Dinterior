@@ -69,7 +69,15 @@ def blender_command(settings: Settings | None = None, env: dict[str, str] | None
 
 def _run(cmd: list[str], timeout: int) -> None:
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
     except subprocess.TimeoutExpired as e:
         raise BlenderError(f"Blender가 {timeout}초 안에 끝나지 않았습니다.") from e
     if proc.returncode != 0:
