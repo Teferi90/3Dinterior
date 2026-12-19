@@ -40,26 +40,25 @@
 ### 1-3. Blender 5.2 LTS
 
 1. https://www.blender.org/download/lts/ 에서 **Blender 5.2 LTS – Windows Installer** 를 받아 기본 설정으로 설치합니다.
-2. 기본 설치 위치는 `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe` 입니다. 다른 곳에 설치했다면 그 경로를 적어 둡니다.
+2. 설치 위치는 **바꾸지 말고 기본값**(`C:\Program Files\Blender Foundation\Blender 5.2\`)으로 두세요. 그러면 시스템이 Blender를 알아서 찾습니다.
 
 ### 1-4. ODA File Converter (실제 DWG 도면을 쓸 때만)
 
 1. https://www.opendesign.com/guestfiles/oda_file_converter 에서 **Windows 64-bit** 버전을 받아 설치합니다 (무료).
-2. 설치된 실행 파일 위치를 확인합니다. 보통 `C:\Program Files\ODA\ODAFileConverter 26.x.x\ODAFileConverter.exe` 처럼 버전 번호가 붙은 폴더입니다. 파일 탐색기에서 `C:\Program Files\ODA` 를 열어 정확한 폴더 이름을 확인해 두세요.
+2. 설치 위치는 **기본값**(`C:\Program Files\ODA\ODAFileConverter 버전번호\`)으로 두세요. 시스템이 가장 새 버전을 알아서 찾습니다.
 
 ## 2. 코드 받기
 
-1·2주차 코드는 아직 main에 합쳐지지 않았습니다. 2주차 PR(#5)이 1주차 PR(#4) 위에 쌓여 있으므로, **2주차 브랜치 하나만 받으면 1·2주차가 모두 들어 있습니다.**
+1·2주차 코드는 아직 main에 합쳐지지 않았습니다. PR이 1주차(#4) → 2주차(#5) → 이 안내와 Windows 보완(#6) 순서로 쌓여 있으므로, **맨 위 브랜치 하나만 받으면 모두 들어 있습니다.**
 
-- 받을 브랜치: **`claude/project-thread-kjmb30`** (2주차, PR #5)
-- 이 안내 문서가 들어 있는 브랜치 `claude/project-thread-qlti8c` 를 받아도 같은 코드에 이 문서가 더해진 것이라 똑같이 동작합니다.
-- PR #4·#5가 main에 합쳐진 뒤에는 `main` 을 받으면 됩니다.
+- 받을 브랜치: **`claude/project-thread-qlti8c`** (PR #6 = 1·2주차 코드 + Windows 기본 설치 위치 자동 찾기 + 설정 오류 안내)
+- PR들이 main에 합쳐진 뒤에는 `main` 을 받으면 됩니다.
 
 ### 방법 A. Git으로 받기 (권장, 나중에 새 코드 받기 쉬움)
 
 ```powershell
 cd $HOME
-git clone -b claude/project-thread-kjmb30 https://github.com/teferi90/3dinterior.git
+git clone -b claude/project-thread-qlti8c https://github.com/teferi90/3dinterior.git
 cd 3dinterior
 ```
 
@@ -74,7 +73,7 @@ git pull
 
 ### 방법 B. ZIP으로 받기
 
-1. 브라우저에서 GitHub에 로그인하고 https://github.com/teferi90/3dinterior/tree/claude/project-thread-kjmb30 를 엽니다.
+1. 브라우저에서 GitHub에 로그인하고 https://github.com/teferi90/3dinterior/tree/claude/project-thread-qlti8c 를 엽니다.
 2. 초록색 **Code** 버튼 → **Download ZIP**.
 3. 압축을 `C:\Users\<내 이름>\3dinterior` 에 풉니다 (폴더 안에 바로 `README.md`, `src` 가 보여야 합니다).
 4. PowerShell에서 `cd $HOME\3dinterior`
@@ -110,23 +109,33 @@ pip install -e ".[dev]"
 interior3d --help
 ```
 
-### 3-3. 설정 파일 만들기 (Blender·ODA 위치 알려 주기)
+### 3-3. Blender·ODA 위치 (기본 위치에 설치했다면 건너뜀)
 
-```powershell
-Copy-Item config\settings.example.toml config\settings.toml
-notepad config\settings.toml
-```
+Blender와 ODA File Converter를 **설치 프로그램의 기본 위치**(`C:\Program Files\Blender Foundation\...`, `C:\Program Files\ODA\...`)에 설치했다면 시스템이 알아서 찾습니다. **설정 파일을 만들 필요가 없습니다.**
 
-메모장에서 맨 아래 `[paths]` 부분의 두 줄을 내 PC 경로로 고치고 저장합니다. **경로는 작은따옴표(')로 감싸야 합니다** (큰따옴표를 쓰면 `\` 때문에 오류가 납니다).
+다른 곳(예: D 드라이브)에 설치했을 때만 아래처럼 설정 파일을 새로 만듭니다.
 
-```toml
-oda_converter = 'C:\Program Files\ODA\ODAFileConverter 26.10.0\ODAFileConverter.exe'
-blender_bin = 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe'
-```
+1. 메모장으로 새 설정 파일을 엽니다. "새 파일을 만드시겠습니까?"라고 물으면 **예**를 누릅니다.
 
-- ODA 폴더 이름의 버전 번호는 1-4에서 확인한 것으로 바꿉니다.
-- `config\settings.toml` 은 Git에 올라가지 않는 내 PC 전용 파일입니다.
-- 이 설정 파일 편집은 개발 단계 확인용입니다. 실제 디자이너 작업에서는 운영 화면에서 처리하도록 만들 예정입니다.
+   ```powershell
+   notepad config\settings.toml
+   ```
+
+2. 아래 세 줄을 **그대로 붙여 넣은 뒤**, 작은따옴표 **안의 경로만** 내 PC 경로로 바꾸고 저장합니다. 필요 없는 줄은 지워도 됩니다.
+
+   ```toml
+   [paths]
+   blender_bin = 'D:\Blender\blender.exe'
+   oda_converter = 'D:\ODA\ODAFileConverter 26.10.0\ODAFileConverter.exe'
+   ```
+
+지킬 것:
+
+- 경로는 **작은따옴표(')** 로 한 번만 감쌉니다. 큰따옴표(")를 쓰거나 따옴표를 빼면 오류가 납니다.
+- `settings.example.toml` 을 통째로 복사해 고치지 마세요. 그 파일의 `oda_converter = ""` 같은 줄 뒤에 경로를 덧붙이면 오류가 납니다. 위 세 줄만 있으면 나머지 값은 자동으로 기본값을 씁니다.
+- 파일 탐색기에서 실행 파일을 **Shift + 오른쪽 클릭 → "경로로 복사"** 하면 경로를 정확히 얻을 수 있습니다. 붙여 넣으면 큰따옴표가 같이 붙으니, 그 큰따옴표를 작은따옴표로 바꿔 주세요.
+- 설정 파일에 오류가 있으면 명령 실행 때 **몇 번째 줄이 왜 틀렸는지와 고칠 방법**이 한국어로 나옵니다. 단위 테스트는 이 파일과 상관없이 돌아갑니다.
+- `config\settings.toml` 은 Git에 올라가지 않는 내 PC 전용 파일입니다. 이 설정 파일 편집은 개발 단계 확인용이고, 실제 디자이너 작업에서는 운영 화면에서 처리하도록 만들 예정입니다.
 
 ## 4. 자동 테스트 돌려 보기
 
@@ -136,7 +145,7 @@ blender_bin = 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe'
 python -m pytest
 ```
 
-마지막 줄에 `131 passed, 1 skipped` 처럼 **failed 가 없으면** 정상입니다.
+마지막 줄에 `137 passed, 1 skipped` 처럼 **failed 가 없으면** 정상입니다.
 
 모듈 하나만: `python -m pytest tests\unit\plan_parser` (해석기), `python -m pytest tests\unit\scene_builder` (조립기).
 
@@ -244,7 +253,7 @@ start testdata\samples\renders\rev-0000\preview_CAM-01.png
    Copy-Item "C:\도면폴더\현대슈퍼빌0625.dwg" testdata\samples\hyundai.dwg
    ```
 
-2. 해석합니다. DWG는 ODA File Converter로 자동 변환됩니다 (3-3 설정 필요). 큰 도면은 **1~2분** 걸립니다.
+2. 해석합니다. DWG는 ODA File Converter로 자동 변환됩니다 (기본 위치가 아니면 3-3 설정). 큰 도면은 **1~2분** 걸립니다.
 
    ```powershell
    interior3d parse testdata\samples\hyundai.dwg
@@ -298,7 +307,7 @@ interior3d project status test-two
 | `python` 을 찾을 수 없음 / Microsoft Store가 열림 | Python 설치 때 "Add python.exe to PATH" 를 빠뜨렸습니다. Python을 다시 설치하면서 체크하세요. |
 | `Activate.ps1 ... 이 시스템에서 스크립트를 실행할 수 없으므로` | 3-1 명령을 실행하세요. |
 | `interior3d` 를 찾을 수 없음 | 가상 환경이 꺼져 있습니다. `.\.venv\Scripts\Activate.ps1` |
-| `Blender를 찾지 못했습니다` | 3-3의 `blender_bin` 경로를 확인하세요 (작은따옴표, 실제 파일 위치). |
-| `DWG 변환기를 찾을 수 없습니다` | 3-3의 `oda_converter` 경로를 확인하거나, 6번 끝의 수동 변환 방법을 쓰세요. |
-| 설정 파일 오류 (`Invalid ... escape`) | 경로를 큰따옴표로 감쌌습니다. 작은따옴표로 바꾸세요. |
+| `Blender를 찾지 못했습니다` | Blender 5.2 LTS가 설치됐는지 확인하세요. 기본 위치가 아니면 3-3의 `blender_bin` 을 적어 주세요. |
+| `DWG 변환기를 찾을 수 없습니다` | ODA File Converter가 설치됐는지 확인하세요. 기본 위치가 아니면 3-3의 `oda_converter` 를 적거나, 6번 끝의 수동 변환 방법을 쓰세요. |
+| `설정 파일 ... 의 N번째 줄에 문법 오류가 있습니다` | 메시지의 "고칠 방법"대로 그 줄을 고치세요. 기본 위치에 설치했다면 설정 파일이 필요 없으니 지워도 됩니다: `Remove-Item config\settings.toml` |
 | `Blender 실행이 실패했습니다` | 아래 붙은 기록을 그대로 복사해 개발 담당(Claude)에게 전달해 주세요. |
