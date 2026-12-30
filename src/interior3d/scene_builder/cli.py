@@ -7,6 +7,7 @@ from pathlib import Path
 
 from interior3d.common.scene_model import load_scene
 from interior3d.common.settings import get_settings
+from interior3d.library.defaults import open_library
 from interior3d.scene_builder.plan import PlanError
 from interior3d.scene_builder.runner import BlenderError, assemble
 
@@ -31,7 +32,11 @@ def _run(a: argparse.Namespace) -> int:
         previews[c] = renders / f"preview_{c}.png"
     out = None if (a.command == "preview" and not a.blend) else Path(a.blend or blend)
     try:
-        res = assemble(scene_path, out, previews=previews, width=width, settings=settings)
+        mode = "preview" if a.preview else "final"
+        library = open_library(settings)
+        res = assemble(
+            scene_path, out, previews=previews, width=width, settings=settings, library=library, mode=mode
+        )
     except PlanError as e:
         print(f"SCENE-001 {e}")
         for i in e.issues[:10]:
@@ -43,6 +48,8 @@ def _run(a: argparse.Namespace) -> int:
             print(e.log)
         return 1
     print(f"객체 {len(res.objects)}개, 조립 {res.seconds.get('build', 0):.1f}초")
+    for w in res.plan.warnings:
+        print(f"[{w['code']}] {w['message_ko']}")
     if res.blend_path:
         print(f".blend: {res.blend_path}")
     for c, p in res.images.items():
@@ -59,7 +66,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("scene", help="장면 명세 JSON")
     p.add_argument("--blend", help=".blend 경로 (기본: 장면 명세 옆 blend/rev-NNNN.blend)")
     p.add_argument(
-        "--preview", action="store_true", help="미리보기 PNG도 만듦 (카메라를 안 주면 위에서 본 그림)"
+        "--preview",
+        action="store_true",
+        help="미리보기: 검수 대기 에셋도 쓰고 가벼운 모델로, PNG도 만듦 (카메라를 안 주면 위에서 본 그림)",
     )
     p.add_argument(
         "--camera", action="append", help="미리보기 카메라 id (여러 번 가능, overview = 위에서 본 그림)"

@@ -91,14 +91,15 @@ class UnconnectedModules:
 
 
 class ConnectedModules(UnconnectedModules):
-    """실제 모듈 연결: ① 도면 해석기, ④ 장면 조립기. ⑤는 아직 연결 전."""
+    """실제 모듈 연결: ① 도면 해석기, ③ 라이브러리를 쓰는 ④ 장면 조립기. ⑤는 아직 연결 전."""
 
-    def __init__(self, settings: Any = None) -> None:
+    def __init__(self, settings: Any = None, library: Any = None) -> None:
         from interior3d.common.settings import get_settings
         from interior3d.plan_parser.parser import PARSER_VERSION
         from interior3d.scene_builder.plan import PLAN_VERSION
 
         self.settings = settings or get_settings()
+        self.library = library
         self.versions = {"parser": PARSER_VERSION, "assembler": PLAN_VERSION}
 
     def parse(
@@ -130,7 +131,13 @@ class ConnectedModules(UnconnectedModules):
         from interior3d.scene_builder.runner import BlenderError, assemble
 
         try:
-            res = assemble(Path(scene_path), Path(out_blend), settings=self.settings)
+            res = assemble(
+                Path(scene_path),
+                Path(out_blend),
+                settings=self.settings,
+                library=self.library,
+                mode="final",
+            )
         except PlanError as e:
             raise StageError(str(e)) from e
         except BlenderError as e:

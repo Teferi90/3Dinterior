@@ -23,10 +23,15 @@ STATUS_KO = {
 
 
 def _pm() -> ProjectManager:
+    from interior3d.library.defaults import open_library
+    from interior3d.project.catalog import LibraryCatalog
     from interior3d.project.modules import ConnectedModules
 
     settings = get_settings()
-    return ProjectManager(settings.data_dir, modules=ConnectedModules(settings))
+    library = open_library(settings)
+    return ProjectManager(
+        settings.data_dir, modules=ConnectedModules(settings, library), library=LibraryCatalog(library)
+    )
 
 
 def _print_status(pm: ProjectManager, pid: str) -> None:

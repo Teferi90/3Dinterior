@@ -11,18 +11,24 @@ import math
 import tomllib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.polygon import orient
 
 from interior3d.common.scene_model import Scene, validate_semantics
+from interior3d.common.warnings import Notice
+
+if TYPE_CHECKING:
+    from interior3d.library import Library, Resolved
 
 PRESETS_PATH = Path(__file__).with_name("presets.toml")
-PLAN_VERSION = "0.1.0"
+PLAN_VERSION = "0.2.0"
 SENSOR_MM = 36.0  # Blender 기본 센서 폭 = 35mm 환산 초점거리 기준
 
+#: preview = 검수 대기 에셋도 쓰고 경량 모델, final = 승인된 에셋만 쓰고 렌더용 모델
+Mode = Literal["preview", "final"]
 Vec3 = tuple[float, float, float]
 
 
@@ -46,6 +52,24 @@ class MaterialSpec:
     color_hex: str
     roughness: float = 0.5
     transparent: bool = False
+    textures: dict[str, str] = field(default_factory=dict)  # basecolor·normal·roughness → 파일 경로
+    tile_m: tuple[float, float] | None = None  # 무늬 1장의 실제 크기
+
+
+@dataclass
+class AssetItem:
+    """라이브러리 GLB를 놓은 가구 하나. 같은 file은 한 번만 가져와 메시를 함께 쓴다 (FR-12)."""
+
+    name: str
+    code: str
+    file: str
+    location: Vec3
+    rotation_z: float
+    size: Vec3
+    label: str = ""
+    variant: str | None = None
+    material_slot: str | None = None  # color_hex로 바꿀 재질 (None이면 원래 색)
+    color_hex: str | None = None
 
 
 @dataclass
@@ -114,6 +138,8 @@ class BuildPlan:
     lights: list[LightItem]
     render: dict[str, Any]
     warnings: list[dict[str, Any]]
+    assets: list[AssetItem] = field(default_factory=list)
+    mode: str = "preview"
     plan_version: str = PLAN_VERSION
 
     def mesh(self, name: str) -> MeshItem:
@@ -216,8 +242,16 @@ def _box(buf: _MeshBuf, center: Vec3, size: Vec3, rot_deg: float, mat: str) -> N
 # --- 장면 → 계획 -------------------------------------------------------------------
 
 
-def build_plan(scene: Scene | dict[str, Any], presets: dict[str, Any] | None = None) -> BuildPlan:
-    """장면 명세 하나를 조립 계획으로 바꾼다 (FR-4: 의미 검사 실패면 PlanError)."""
+def build_plan(
+    scene: Scene | dict[str, Any],
+    presets: dict[str, Any] | None = None,
+    library: Library | None = None,
+    mode: Mode = "preview",
+) -> BuildPlan:
+    """장면 명세 하나를 조립 계획으로 바꾼다 (FR-4: 의미 검사 실패면 PlanError).
+
+    library가 없으면 가구는 회색 상자, 마감은 머리글자별 단색으로 만든다.
+    """
     data = scene.to_dict() if isinstance(scene, Scene) else scene
     issues = validate_semantics(data)
     if issues:
@@ -248,13 +282,21 @@ def build_plan(scene: Scene | dict[str, Any], presets: dict[str, Any] | None = N
         it = _builtin(b, g)
         meshes.append(it)
         used.update(it.materials)
+    assets: list[AssetItem] = []
+    placed: list[_Placed] = []
     for f in data.get("furniture", []):
-        it = _furniture(f, rooms, data["defaults"])
-        meshes.append(it)
-        used.update(it.materials)
+        res = _resolve_asset(f, library, mode, warnings)
+        item, size = _furniture(f, rooms, data["defaults"], res, mode)
+        if isinstance(item, AssetItem):
+            assets.append(item)
+        else:
+            meshes.append(item)
+            used.update(item.materials)
+        placed.append(_placed(f, item, size, res))
+    warnings += _overlaps(placed, data["walls"], pr["collision"])
     cameras = [_camera(c) for c in data.get("cameras", [])]
     lights = _lights(data, pr["lights"])
-    materials = {k: _material(k, pr["preview"]) for k in sorted(used)}
+    materials = {k: _material(k, pr, library, mode, warnings) for k in sorted(used)}
     return BuildPlan(
         project_id=data["project"]["id"],
         revision=data["revision"]["number"],
@@ -265,7 +307,13 @@ def build_plan(scene: Scene | dict[str, Any], presets: dict[str, Any] | None = N
         lights=lights,
         render=dict(data.get("render", {})),
         warnings=warnings,
+        assets=assets,
+        mode=mode,
     )
+
+
+def _warn(code: str, message_ko: str, ref: str) -> dict[str, Any]:
+    return Notice(code=code, level="warn", message_ko=message_ko, ref=ref).to_dict()
 
 
 def _wall(
@@ -484,26 +532,155 @@ def _builtin(b: dict[str, Any], g: dict[str, Any]) -> MeshItem:
     )
 
 
-def _furniture(f: dict[str, Any], rooms: dict[str, dict[str, Any]], defaults: dict[str, Any]) -> MeshItem:
-    """가구: 라이브러리 연결 전에는 크기만큼의 회색 상자 (FR-15). 천장형은 윗면을 천장에 (FR-15b)."""
-    w, d, h = f.get("size") or (500, 500, 500)
+def _resolve_asset(
+    f: dict[str, Any], library: Library | None, mode: Mode, warnings: list[dict[str, Any]]
+) -> Resolved | None:
+    """가구의 라이브러리 에셋. 쓸 수 없으면 None(회색 상자) + SCENE-010 (FR-15)."""
+    if library is None:
+        return None
+    code, who = f.get("asset_code"), f.get("label") or f["id"]
+    if not code:
+        warnings.append(
+            _warn("SCENE-010", f"{who}: 아직 에셋을 고르지 않아 회색 상자로 놓았습니다.", f["id"])
+        )
+        return None
+    if code not in library:
+        warnings.append(
+            _warn("SCENE-010", f"{who}: 에셋 {code}가 라이브러리에 없어 회색 상자로 놓았습니다.", f["id"])
+        )
+        return None
+    res = library.resolve(code, f.get("variant"))
+    warnings.extend({**n.to_dict(), "ref": f["id"]} for n in res.notices)
+    # 폐기된 에셋은 이미 고른 옛 장면을 다시 만들 수 있게 계속 쓴다
+    usable = ("approved", "retired") if mode == "final" else ("approved", "retired", "draft")
+    if res.kind != "furniture" or res.size_mm is None or "model" not in res.files:
+        reason = "가구가 아니어서"
+    elif res.status not in usable:
+        reason = "아직 승인되지 않아"
+    elif not res.files["model"].is_file():
+        reason = "3D 파일이 없어"
+    else:
+        return res
+    warnings.append(_warn("SCENE-010", f"{who}: 에셋 {code}가 {reason} 회색 상자로 놓았습니다.", f["id"]))
+    return None
+
+
+def _furniture(
+    f: dict[str, Any],
+    rooms: dict[str, dict[str, Any]],
+    defaults: dict[str, Any],
+    res: Resolved | None,
+    mode: Mode,
+) -> tuple[AssetItem | MeshItem, tuple[float, float, float]]:
+    """가구 하나: 라이브러리 모델(FR-12~14) 또는 도면 크기의 회색 상자(FR-15). 크기(mm)도 돌려준다."""
+    size = res.size_mm if res and res.size_mm else tuple(f.get("size") or (500, 500, 500))
+    w, d, h = size
     x, y, z = f["position"]
-    if f.get("mount") == "ceiling":
+    if f.get("mount") == "ceiling":  # 윗면을 천장에 (FR-15b)
         ch = (
             rooms[f["room_id"]]["ceiling_height"] if f.get("room_id") in rooms else defaults["ceiling_height"]
         )
         z = ch - h
+    location, rotation = (m(x), m(y), m(z)), f.get("rotation", 0.0)
+    if res is not None:
+        low = res.files.get("model_lowpoly")
+        path = low if mode == "preview" and low is not None and low.is_file() else res.files["model"]
+        # 기본 색상은 사진에서 나온 원래 색 그대로, 다른 색상만 재질을 바꾼다
+        recolor = not res.is_default_variant and res.color_hex is not None
+        item = AssetItem(
+            name=f["id"],
+            code=res.code,
+            file=path.resolve().as_posix(),
+            location=location,
+            rotation_z=rotation,
+            size=(m(w), m(d), m(h)),
+            label=f.get("label") or res.name_ko,
+            variant=res.variant,
+            material_slot=res.material_slot if recolor else None,
+            color_hex=res.color_hex if recolor else None,
+        )
+        return item, size
     buf = _MeshBuf()
     _box(buf, (0, 0, h / 2), (w, d, h), 0.0, "_furniture")
-    return buf.item(
+    box = buf.item(
         f["id"],
         "Furniture",
         label=f.get("label", ""),
-        location=(m(x), m(y), m(z)),
-        rotation_z=f.get("rotation", 0.0),
+        location=location,
+        rotation_z=rotation,
         asset_code=f.get("asset_code"),
         placeholder=True,
     )
+    return box, size
+
+
+# --- 가구 겹침 (SCENE-020) -----------------------------------------------------------
+
+
+@dataclass
+class _Placed:
+    id: str
+    name: str
+    poly: Polygon
+    z: tuple[float, float]
+    category: str
+
+
+def _placed(
+    f: dict[str, Any], item: AssetItem | MeshItem, size: tuple[float, float, float], res: Resolved | None
+) -> _Placed:
+    loc = item.location if isinstance(item, AssetItem) else item.props["location"]
+    a = math.radians(f.get("rotation", 0.0))
+    c, s = math.cos(a), math.sin(a)
+    x, y = f["position"][:2]
+    hw, hd = size[0] / 2, size[1] / 2
+    poly = Polygon(
+        [
+            (x + dx * c - dy * s, y + dx * s + dy * c)
+            for dx, dy in ((-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd))
+        ]
+    )
+    z0 = loc[2] * 1000
+    name = f.get("label") or (res.name_ko if res else f["id"])
+    return _Placed(f["id"], name, poly, (z0, z0 + size[2]), (res.category if res else None) or "")
+
+
+def _core(poly: Polygon, depth: float) -> Polygon:
+    """가장자리에서 depth만큼 안쪽 부분. 얇은 물건은 가운데 절반만 남긴다."""
+    p = list(poly.exterior.coords)
+    thin = min(math.dist(p[0], p[1]), math.dist(p[1], p[2]))
+    return poly.buffer(-min(depth, thin / 4), join_style="mitre")
+
+
+def _overlaps(
+    placed: list[_Placed], walls: list[dict[str, Any]], conf: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """가구가 벽·다른 가구와 허용값(50mm) 넘게 겹치면 가구 쌍마다 경고 1건."""
+
+    def is_kind(p: _Placed, group: str) -> bool:
+        g = conf[group]
+        return p.category in g["categories"] or any(w in p.name for w in g["words"])
+
+    def tucked(a: _Placed, b: _Placed) -> bool:  # 식탁 밑에 넣은 의자는 정상
+        return (is_kind(a, "seat") and is_kind(b, "table")) or (is_kind(b, "seat") and is_kind(a, "table"))
+
+    tol = conf["tolerance_mm"]
+    out = []
+    wall_polys = [(w["id"], Polygon(w["outline"]), w["height"]) for w in walls]
+    for i, a in enumerate(placed):
+        core = _core(a.poly, tol)
+        for wid, wp, wh in wall_polys:
+            if a.z[0] < wh and core.intersection(wp).area > 1.0:
+                out.append(
+                    _warn("SCENE-020", f"{a.name}({a.id})이(가) 벽 {wid}과 {tol}mm 넘게 겹칩니다.", a.id)
+                )
+        for b in placed[i + 1 :]:
+            if min(a.z[1], b.z[1]) - max(a.z[0], b.z[0]) <= 1.0 or tucked(a, b):
+                continue
+            if core.intersection(b.poly).area > 1.0 and _core(b.poly, tol).intersection(a.poly).area > 1.0:
+                text = f"{a.name}({a.id})과 {b.name}({b.id})이(가) {tol}mm 넘게 겹칩니다."
+                out.append(_warn("SCENE-020", text, a.id))
+    return out
 
 
 def camera_transform(c: dict[str, Any]) -> CameraItem:
@@ -592,8 +769,11 @@ def _lights(data: dict[str, Any], lp: dict[str, Any]) -> list[LightItem]:
     return out
 
 
-def _material(key: str, pv: dict[str, Any]) -> MaterialSpec:
-    """재질 키 → 미리보기 재질 (라이브러리 연결 전 FR-17)."""
+def _material(
+    key: str, pr: dict[str, Any], library: Library | None, mode: Mode, warnings: list[dict[str, Any]]
+) -> MaterialSpec:
+    """재질 키 → 재질. 라이브러리 마감재는 이미지와 실제 무늬 크기(FR-16), 페인트는 단색(FR-17)."""
+    pv = pr["preview"]
     internal = {
         "_core": "core",
         "_glass": "glass",
@@ -604,13 +784,48 @@ def _material(key: str, pv: dict[str, Any]) -> MaterialSpec:
     if key in internal:
         return MaterialSpec(key, "internal", pv[internal[key]], 0.5, key == "_glass")
     if key.startswith("#"):
-        return MaterialSpec(key, "color", key.upper(), 0.6)
+        return MaterialSpec(key, "color", key.upper(), pr["gloss"]["matte"])
+    if library is not None:
+        spec = _library_material(key, pr, library, mode)
+        if spec is not None:
+            return spec
+        warnings.append(
+            _warn("SCENE-011", f"마감재 {key}가 라이브러리에 없거나 승인 전이라 기본 색으로 칠했습니다.", key)
+        )
     prefix = key.split("-")[0]
     color = pv["by_prefix"].get(prefix)
     if color is None:  # 모르는 코드는 코드에서 정한 옅은 색 (같은 코드 = 같은 색)
         hsh = hashlib.sha256(key.encode()).digest()
         color = "#" + "".join(f"{200 + v % 50:02X}" for v in hsh[:3])
     return MaterialSpec(key, "finish", color, 0.5)
+
+
+def _library_material(key: str, pr: dict[str, Any], library: Library, mode: Mode) -> MaterialSpec | None:
+    if key not in library:
+        return None
+    r = library.resolve(key)
+    if r.status == "rejected" or (mode == "final" and r.status == "draft"):
+        return None
+    if r.paint:
+        return MaterialSpec(key, "paint", r.paint["color_hex"], pr["gloss"][r.paint["gloss"]])
+    if not r.finish or "basecolor" not in r.files or not r.files["basecolor"].is_file():
+        return None
+    from PIL import Image
+
+    with Image.open(r.files["basecolor"]) as im:
+        avg = im.convert("RGB").resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
+    return MaterialSpec(
+        key,
+        "finish",
+        "#" + "".join(f"{v:02X}" for v in avg),
+        pr["gloss"][r.finish["gloss"]],
+        textures={
+            k: r.files[k].resolve().as_posix()
+            for k in ("basecolor", "normal", "roughness")
+            if k in r.files and r.files[k].is_file()
+        },
+        tile_m=(m(r.finish["tile_width"]), m(r.finish["tile_height"])),
+    )
 
 
 def write_plan(plan: BuildPlan, path: Path) -> Path:

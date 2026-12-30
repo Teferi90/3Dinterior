@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
+import pytest
+
 from interior3d.common.settings import REPO_ROOT, load_settings
-from interior3d.project import ProjectManager
+from interior3d.project import LibraryCatalog, ProjectManager
+from interior3d.project.changes import ChangeRejected, apply_changes
 from interior3d.project.modules import ConnectedModules
 
+from ..asset_helpers import EXAMPLES, add_example, add_furniture, make_library
 from .helpers import ledger, make_catalog
 
 DXF = REPO_ROOT / "testdata" / "synthetic" / "dxf"
@@ -49,3 +54,26 @@ def test_connected_parse_and_reparse(tmp_path: Path) -> None:
     new = pm.load_revision(pid)
     room = next(x for x in new["rooms"] if x["name"] == "회의실")
     assert room["finishes"]["floor"] == "FL-OAK-01"
+
+
+def test_library_catalog_changes(tmp_path: Path) -> None:
+    """⑧ ↔ ③ 실제 라이브러리로 가구 교체·색상 변경 검사, 에셋이 바뀌면 해시도 바뀜."""
+    lib = make_library(tmp_path)
+    add_example(lib, "SOFA-A01", tmp_path / "in")
+    add_furniture(lib, tmp_path, "SOFA-B01", (5000, 950, 800))
+    add_furniture(lib, tmp_path, "SOFA-B02", (2100, 900, 800))
+    cat = LibraryCatalog(lib)
+    scene = json.loads((EXAMPLES / "02-living-kitchen.json").read_text(encoding="utf-8"))
+
+    def change(**kw: object) -> dict:
+        return apply_changes(scene, [{"target": "F-001", **kw}], cat)[0]["furniture"][0]
+
+    assert change(field="variant", to="charcoal")["variant"] == "charcoal"
+    swapped = change(field="asset_code", to="SOFA-B02")
+    assert swapped["asset_code"] == "SOFA-B02" and "variant" not in swapped
+    for bad in ("SOFA-B01", "SOFA-Z99"):  # 자리보다 큼, 없는 코드
+        with pytest.raises(ChangeRejected):
+            change(field="asset_code", to=bad)
+    before = cat.asset_hash("SOFA-A01")
+    lib.update("SOFA-A01", {"name_ko": "바뀐 이름"})
+    assert cat.asset_hash("SOFA-A01") != before and cat.asset_hash("SOFA-Z99") is None

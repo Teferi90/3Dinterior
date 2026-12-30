@@ -13,7 +13,8 @@ from typing import Any
 
 from interior3d.common.scene_model import load_scene
 from interior3d.common.settings import Settings
-from interior3d.scene_builder.plan import BuildPlan, build_plan, write_plan
+from interior3d.library import Library
+from interior3d.scene_builder.plan import BuildPlan, Mode, build_plan, write_plan
 
 MAIN = Path(__file__).with_name("blender") / "main.py"
 DEFAULT_TIMEOUT_S = 600
@@ -109,11 +110,13 @@ def assemble(
     previews: dict[str, Path] | None = None,
     width: int = 960,
     settings: Settings | None = None,
+    library: Library | None = None,
+    mode: Mode = "preview",
     timeout: int = DEFAULT_TIMEOUT_S,
 ) -> AssembleOutcome:
     """장면 명세 → .blend(+ 미리보기 PNG). previews는 {카메라 id 또는 'overview': PNG 경로}."""
     data = load_scene(Path(scene)).to_dict() if not isinstance(scene, dict) else scene
-    plan = build_plan(data)
+    plan = build_plan(data, library=library, mode=mode)
     previews = previews or {}
     with tempfile.TemporaryDirectory(prefix="i3d-") as tmp:
         plan_path = write_plan(plan, Path(tmp) / "plan.json")

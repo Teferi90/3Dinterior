@@ -188,3 +188,96 @@ def test_blender_found_in_windows_default_folder(tmp_path: Path) -> None:
     found = runner.default_blender({"ProgramFiles": str(tmp_path)})
     assert found is not None and Path(found).parent.name == "Blender 5.2"
     assert runner.default_blender({}) is None
+
+
+# --- 3주차: 라이브러리 가구·마감재 -------------------------------------------------------
+
+
+def _with_library(tmp_path: Path):
+    from ..asset_helpers import add_example, add_furniture, make_library
+
+    lib = make_library(tmp_path)
+    for code in ("SOFA-A01", "FL-OAK-01", "PT-WHITE-01"):
+        add_example(lib, code, tmp_path / "in")
+    add_furniture(lib, tmp_path, "TABLE-C02", (1200, 600, 400), category="table")
+    return lib, add_furniture
+
+
+def _codes(plan, code: str) -> list[str]:
+    return [w["ref"] for w in plan.warnings if w["code"] == code]
+
+
+def test_at17_missing_or_draft_asset(tmp_path: Path) -> None:
+    """AT-17 없는 코드 → 회색 상자 + SCENE-010. 검수 대기는 미리보기에서만 사용."""
+    lib, add = _with_library(tmp_path)
+    scene = _example("02-living-kitchen.json")
+    scene["furniture"][2]["size"] = [1600, 900, 720]
+    plan = build_plan(scene, library=lib, mode="final")
+    assert [a.name for a in plan.assets] == ["F-001", "F-002"] and _codes(plan, "SCENE-010") == ["F-003"]
+    box = plan.mesh("F-003")
+    lo, hi = _bbox(box.verts)
+    assert [b - a for a, b in zip(lo, hi, strict=True)] == pytest.approx([1.6, 0.9, 0.72])
+    add(lib, tmp_path, "DTABLE-B01", (1500, 800, 720), category="dining_table", approve=False)
+    assert _codes(build_plan(scene, library=lib, mode="final"), "SCENE-010") == ["F-003"]
+    preview = build_plan(scene, library=lib, mode="preview")
+    assert _codes(preview, "SCENE-010") == [] and preview.assets[2].size == (1.5, 0.8, 0.72)
+    assert preview.assets[0].file.endswith("model_lowpoly.glb")
+    assert plan.assets[0].file.endswith("model.glb")
+    del scene["furniture"][0]["asset_code"]
+    scene["furniture"][0].pop("variant")
+    assert "F-001" in _codes(build_plan(scene, library=lib, mode="final"), "SCENE-010")
+    assert build_plan(scene).warnings == []  # 라이브러리 없이 조립할 때는 조용히 회색 상자
+
+
+def test_library_finishes(tmp_path: Path) -> None:
+    """FR-16·17 마감재 이미지·무늬 크기, 페인트 색. 없는 코드는 SCENE-011."""
+    lib, _ = _with_library(tmp_path)
+    plan = build_plan(_example("02-living-kitchen.json"), library=lib, mode="final")
+    oak = plan.materials["FL-OAK-01"]
+    assert oak.tile_m == (0.19, 1.2) and set(oak.textures) == {"basecolor", "normal", "roughness"}
+    white = plan.materials["PT-WHITE-01"]
+    assert white.color_hex == "#F5F4F0" and white.roughness == 0.8 and not white.textures
+    assert plan.materials["#F2EFE9"].kind == "color"
+    assert set(_codes(plan, "SCENE-011")) == {"TL-PORC-01", "WL-STONE-02", "FM-WHITE-01", "FM-STONE-03"}
+
+
+def test_variant_and_ceiling_mount(tmp_path: Path) -> None:
+    """FR-14 기본 색상은 그대로, 다른 색상만 재질 변경. FR-15b 천장형은 에셋 높이로 천장에 붙임."""
+    lib, add = _with_library(tmp_path)
+    base = build_plan(_example("02-living-kitchen.json"), library=lib).assets[0]
+    assert base.variant == "beige" and base.color_hex is None
+    dark = build_plan(_example("03-living-kitchen-rev2.json"), library=lib).assets[0]
+    assert (dark.material_slot, dark.color_hex) == ("fabric", "#3C3C3E")
+    add(lib, tmp_path, "APPL-A01", (950, 950, 250), category="appliance")
+    scene = _example("02-living-kitchen.json")
+    scene["furniture"][1].update(asset_code="APPL-A01", mount="ceiling")
+    item = next(a for a in build_plan(scene, library=lib).assets if a.name == "F-002")
+    assert item.location[2] == pytest.approx(scene["rooms"][0]["ceiling_height"] / 1000 - 0.25)
+
+
+def _furnished(items: list[dict]) -> list[str]:
+    """예시 02의 거실(벽 안쪽 0~4500 × 0~)에 가구만 바꿔 넣고 SCENE-020 대상을 돌려준다."""
+    scene = _example("02-living-kitchen.json")
+    scene["furniture"] = [
+        {"id": f"F-{i:03d}", "rotation": 0, "room_id": "R-001", **x} for i, x in enumerate(items, start=1)
+    ]
+    return _codes(build_plan(scene), "SCENE-020")
+
+
+def test_at18_overlap() -> None:
+    """AT-18 겹친 가구 → SCENE-020 1건. 50mm까지는 허용, 벽 겹침도 경고, 식탁 밑 의자는 정상."""
+
+    def box(x: float, y: float, size: tuple = (1000, 1000, 700), label: str = "가구", **kw) -> dict:
+        return {"position": [x, y, 0], "size": list(size), "label": label, **kw}
+
+    assert _furnished([box(1000, 1000), box(1900, 1000)]) == ["F-001"]
+    assert _furnished([box(1000, 1000), box(1955, 1000)]) == []
+    assert _furnished([box(1000, 1000), box(2300, 1000)]) == []
+    assert _furnished([box(400, 1500)]) == ["F-001"]  # 왼쪽 벽에 100mm
+    assert _furnished([box(460, 1500)]) == []
+    assert _furnished([box(1500, 1500, label="식탁"), box(1500, 900, (450, 450, 800), "의자")]) == []
+    lifted = box(1000, 1000, (400, 400, 300), "선반")
+    lifted["position"][2] = 1500
+    assert _furnished([box(1000, 1000), lifted]) == []
+    assert _furnished([box(1500, 1500), box(1500, 1500, (30, 600, 700), "액자")]) == ["F-001"]
+    assert _furnished([box(2000, 2000, (2000, 200, 700)), box(2000, 2000, (2000, 200, 700), rotation=90)])
