@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -31,6 +31,7 @@ from interior3d.plan_parser.furniture import find_builtins, find_furniture
 from interior3d.plan_parser.layer_map import LayerMap, norm_layer
 from interior3d.plan_parser.reader import DrawingData, SpaceData, TextRec, ViewportRec, read_drawing
 from interior3d.plan_parser.reapply import reapply
+from interior3d.plan_parser.room_names import area_tags, balconies, is_room_word, match_tags
 from interior3d.plan_parser.sheets import (
     Candidate,
     PlanChoice,
@@ -44,7 +45,7 @@ from interior3d.plan_parser.walls import PlanGeometry, bbox_filter, polygon_poin
 #: 평면 후보 상자 밖으로 이만큼까지 같은 평면의 도형으로 본다
 CLIP_MARGIN_MM = 1000.0
 
-PARSER_VERSION = "0.2.0"
+PARSER_VERSION = "0.3.0"
 #: 모르는 레이어에 도형이 이만큼 많으면 대응표 보강 안내 (FR-2)
 UNKNOWN_LAYER_MIN = 100
 
@@ -76,7 +77,7 @@ def _is_dims_or_height(t: str, layer_map: LayerMap) -> bool:
     for key in ("furniture_dims", "ceiling_height", "ceiling_offset"):
         if any(p.search(t) for p in layer_map.text_patterns.get(key, [])):
             return True
-    return bool(re.fullmatch(r"[\d\s.,+\-*/×xX:]+", t))
+    return bool(re.fullmatch(r"[\d\s.,+\-*/×xX:]+|[hwdHWD]\s*:?\s*\d+", t.strip()))
 
 
 def _name_texts_from_plan_sheet(
@@ -98,6 +99,31 @@ def _name_texts_from_plan_sheet(
                 continue
             out.append((vp.to_model(t.pos), t.text.strip()))
     return out
+
+
+def _plan_sheet_labels(choice: PlanChoice, m: SpaceData, layer_map: LayerMap) -> list[TextRec]:
+    """평면도 시트의 뷰포트 위에 적은 문자(가구·가전 이름) → 모형 좌표의 문자."""
+    if choice.plan_sheet is None or choice.viewport is None:
+        return []
+    vp = choice.viewport
+    drawn = {(t.text, round(t.pos[0], -2), round(t.pos[1], -2)) for t in m.texts}
+    out = []
+    for t in choice.plan_sheet.texts:
+        if t.role != "label_text" or not _in_viewport(t, vp):
+            continue
+        p = vp.to_model(t.pos)
+        if (t.text, round(p[0], -2), round(p[1], -2)) not in drawn:
+            out.append(replace(t, pos=p))
+    return out
+
+
+def _spec_texts(choice: PlanChoice, layer_map: LayerMap) -> list[str]:
+    """평면도 시트 여백의 제품 사양 문자 (`*김치냉장고 w595*h1853*d688`)."""
+    if choice.plan_sheet is None:
+        return []
+    pats = layer_map.text_patterns.get("furniture_dims_lettered", [])
+    texts = (t.text for t in choice.plan_sheet.texts if t.role == "label_text")
+    return sorted({t for t in texts if any(len(p.findall(t)) >= 3 for p in pats)})
 
 
 def _in_viewport(t: TextRec, vp: ViewportRec) -> bool:
@@ -146,12 +172,15 @@ def _room_of(p: Point, rooms: dict[str, Polygon]) -> str | None:
 def _names_from_elevation_sheets(sheets: list[Sheet], rooms: dict[str, Polygon]) -> dict[str, str]:
     """입면 시트 제목의 실 이름 → 그 시트 뷰포트들이 보여 주는 모형 영역과 가장 많이 겹치는 실 (FR-12 ②)."""
     names: dict[str, list[str]] = {}
+    # 같은 이름의 시트가 여러 장이면 모아서 본다 (복사한 시트에 다른 실의 뷰포트가 남아 있기도 함: 실제 도면 2)
+    views: dict[str, list[ViewportRec]] = {}
     for sh in sheets:
-        if sh.kind != "elevation" or not sh.room_name:
-            continue
-        rid = room_seen_by(sh.viewports, rooms)
-        if rid and sh.room_name not in names.get(rid, []):
-            names.setdefault(rid, []).append(sh.room_name)
+        if sh.kind == "elevation" and sh.room_name:
+            views.setdefault(sh.room_name, []).extend(sh.viewports)
+    for name, vps in views.items():
+        rid = room_seen_by(vps, rooms)
+        if rid:
+            names.setdefault(rid, []).append(name)
     # 벽 없이 이어진 공간(거실·주방·복도)은 이름을 함께 적는다
     return {rid: "·".join(ns) for rid, ns in names.items()}
 
@@ -250,7 +279,8 @@ def parse_drawing(
         door_segs = [s for s in m.segments if s.role == "door"]
         if any(s.from_arc for s in segs):
             notices.add("PLAN-030", "info", "곡선 벽을 짧은 직선으로 나눠 근사했습니다.")
-        geometry = reconstruct(segs, polys, arcs, win, layer_map, notices, door_segs)
+        outer_arcs = [a for a in m.arcs if a.role in ("wall", "window") and not a.in_block]
+        geometry = reconstruct(segs, polys, arcs, win, layer_map, notices, door_segs, outer_arcs)
 
         ordered = sorted(
             range(len(geometry.walls)), key=lambda i: sort_key_min_yx(polygon_points(geometry.walls[i][0]))
@@ -316,6 +346,11 @@ def parse_drawing(
         rooms_sorted = sorted(geometry.rooms, key=lambda r: sort_key_min_yx(polygon_points(r)))
         room_polys = {make_id("room", n): r for n, r in enumerate(rooms_sorted, start=1)}
         elev_names = _names_from_elevation_sheets(sheets, room_polys)
+        room_words = layer_map.data.get("room_name_words")
+        tag_names: dict[str, str] = {}
+        if choice.plan_sheet is not None and choice.viewport is not None:
+            tag_names = match_tags(area_tags(choice.plan_sheet.texts, choice.viewport), room_polys, notices)
+        balcony_ids = balconies(room_polys, openings_out)
         finishes = {
             "floor": pp.get("default_floor_finish", "FL-DEFAULT"),
             "wall": pp.get("default_wall_finish", "PT-WHITE-01"),
@@ -324,9 +359,17 @@ def parse_drawing(
         for n, (rid, room) in enumerate(room_polys.items(), start=1):
             inside = [(t, src) for p, t, src, near in named if room.contains(Point(p)) and not near]
             if not inside and rid not in elev_names:
-                inside = [(t, src) for p, t, src, near in named if room.contains(Point(p))]
+                # 가구 옆 문자는 방 이름처럼 보일 때만 (`세탁기`는 가구 이름)
+                inside = [
+                    (t, src)
+                    for p, t, src, _ in named
+                    if room.contains(Point(p)) and is_room_word(t, room_words)
+                ]
             name = None
-            if inside:
+            if rid in tag_names:
+                name = tag_names[rid]
+                name_sources[rid] = "plan_sheet"
+            elif inside:
                 name = inside[0][0]
                 name_sources[rid] = inside[0][1]
                 if len({t for t, _ in inside}) > 1:
@@ -340,10 +383,21 @@ def parse_drawing(
                 name = elev_names[rid]
                 name_sources[rid] = "elevation_sheet"
             else:
-                mt = [t for t in model_texts if room.contains(Point(t.pos))]
+                mt = [
+                    t for t in model_texts if room.contains(Point(t.pos)) and is_room_word(t.text, room_words)
+                ]
                 if mt:
                     name = max(mt, key=lambda t: t.height).text.strip()
                     name_sources[rid] = "model_text"
+            if not name and rid in balcony_ids:
+                name = f"발코니-{sorted(balcony_ids).index(rid) + 1}"
+                name_sources[rid] = "shape"
+                notices.add(
+                    "PLAN-025",
+                    "info",
+                    f"실 {rid}에는 이름 문자가 없고 바깥 창과 안쪽 창이 함께 있어 '{name}'로 이름 붙였습니다.",
+                    rid,
+                )
             if not name:
                 name = f"실-{n}"
                 notices.add(
@@ -378,8 +432,8 @@ def parse_drawing(
             room_by_id[rid]["ceiling_source"] = "elevation"
         for sh in sheets:
             if sh.kind == "elevation" and sh.room_name and sh.room_name not in room_names.values():
-                has_vp = any(e.sheet is sh and e.viewport is not None for e in elevs)
-                if has_vp:
+                mine = [e for e in elevs if e.sheet is sh and e.viewport is not None]
+                if mine and not any(e.room_id for e in mine):
                     notices.add(
                         "PLAN-045",
                         "warn",
@@ -432,13 +486,13 @@ def parse_drawing(
         # 붙박이 (FR-13a), 가구·에어컨 (FR-13·14)
         f_texts = [
             t
-            for t in m.texts
-            if t.role == "label_text"
+            for t in [*m.texts, *_plan_sheet_labels(choice, m, layer_map)]
+            if t.role in ("label_text", "builtin", "furniture")
             and not _is_area_text(t.text, layer_map)
             and ceiling_value(t.text, layer_map) is None
             and offset_value(t.text, layer_map) is None
         ]
-        found_b, used_handles, used_texts = find_builtins(m, f_texts, layer_map, notices)
+        found_b, used_handles, used_texts = find_builtins(m, f_texts, layer_map, notices, geometry.wall_union)
         heights_by_kind = pp.get("builtin_height_mm", {})
         for n, bf in enumerate(
             sorted(found_b, key=lambda x: sort_key_min_yx(polygon_points(x.outline))), start=1
@@ -472,6 +526,7 @@ def parse_drawing(
             float(d.get("furniture_height_mm", 750)),
             frozen_plan,
             notices,
+            _spec_texts(choice, layer_map),
         )
         found_f.sort(key=lambda f: sort_key_min_yx(f["_rect"]))
         for n, f in enumerate(found_f, start=1):
@@ -505,7 +560,15 @@ def parse_drawing(
             if "wallpaper_marks" in layer_map.roles
             else set()
         )
-        wall_notes = wallpaper_notes(sheets, layouts, room_polys, wall_polys, fill_layers, notices)
+        wall_notes = wallpaper_notes(
+            sheets,
+            layouts,
+            room_polys,
+            wall_polys,
+            fill_layers,
+            notices,
+            [s for s in m.segments if s.role in ("ceiling_marks", "ceiling_line")] + geometry.hidden,
+        )
         for r in rooms_out:
             notes = []
             if r["id"] in floor:

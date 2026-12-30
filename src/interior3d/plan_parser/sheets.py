@@ -17,6 +17,8 @@ Box = tuple[float, float, float, float]
 TITLE_ABOVE_MM = 1500
 #: 도면틀 위 구분 이름은 도면틀 높이의 이 비율까지 (실제 도면 2: 도면틀·뷰포트 위 약 4,800~7,400mm, 틀 높이 11,600~17,500)
 TITLE_ABOVE_RATIO = 0.8
+#: 시트 묶음을 멀리서 알아보게 적은 큰 구분 이름의 글자 높이
+BIG_TITLE_MM = 1000
 #: 평면 후보 묶음: 벽 도형끼리 이 거리 안이면 같은 평면
 CLUSTER_GAP_MM = 1500
 MIN_CANDIDATE_SEGMENTS = 8
@@ -145,6 +147,16 @@ def find_sheets(layout: SpaceData, layer_map: LayerMap) -> list[Sheet]:
             and ext[3] < t.pos[1] <= ext[3] + reach
             and not any(_inside(t.pos, o) for j, o in enumerate(exts) if j != i)
         ]
+        if not any(not layer_map.sheet_kind(t.text) and t.height >= BIG_TITLE_MM for t in above):
+            # 큰 구분 이름은 더 위에 있기도 함 (실제 도면 2 `세탁실`: 틀 높이만큼 위)
+            above += [
+                t
+                for t in layout.texts
+                if t.height >= BIG_TITLE_MM
+                and f[0] <= t.pos[0] <= f[2]
+                and ext[3] + reach < t.pos[1] <= ext[3] + 1.1 * (f[3] - f[1])
+                and not any(_inside(t.pos, o) for j, o in enumerate(exts) if j != i)
+            ]
         above.sort(key=lambda t: (-t.height, t.pos[1]))
         kind, title = None, ""
         for group in (above, sorted(inside, key=lambda t: -t.height)):

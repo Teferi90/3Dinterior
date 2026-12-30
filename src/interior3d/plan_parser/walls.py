@@ -31,7 +31,12 @@ DOOR_TOL_RATIO = 0.2  # 문틀이 있으면 틈이 호보다 넓다 (실제 도�
 FRAME_DIFF = 50.0  # 이보다 차이 나면 문틀 폭을 씀 (PLAN-013)
 WINDOW_JOIN = 100.0  # 창틀 선 사이 틈 병합 (FR-11)
 MIN_ROOM_AREA = 1_000_000.0  # 1㎡
-ROOM_CLOSE = 600.0  # 실 나누기: 이 거리의 두 배보다 좁은 벽 사이 틈은 닫힌 것으로 봄
+PASSAGE_MAX = 1200.0  # 문 없는 통로: 이보다 좁으면 실을 나누고, 넓으면 이어진 한 공간으로 봄
+CRACK = 75.0  # 실 나누기에서 메울 가는 틈의 절반
+MIN_FILL_AREA = 30_000.0  # 벽 채움으로 볼 최소 면적 (0.03㎡, 콘센트 등 작은 채움 제외)
+FILL_THICK = 300.0  # 채움이 있는 도면에서 채움 없이 이보다 두꺼운 선 쌍은 벽이 아니라 바닥
+SLIDE_OFFSET = 60.0  # 벽 틈 밖에 붙여 그린 미닫이 문짝까지의 거리
+BAND_MAX = 400.0  # 창틀 띠의 최대 두께
 
 
 # ---------------------------------------------------------------- 선 정리
@@ -156,6 +161,7 @@ class WallPiece:
     poly: Polygon
     lines: tuple[int, int]
     group: int = -1
+    filled: bool = False  # 도면의 벽 채움으로 확인된 조각
 
     @property
     def length(self) -> float:
@@ -256,6 +262,8 @@ def fill_corners(pieces: list[WallPiece], lines: list[Line]) -> None:
     """한쪽 면 선만 더 뻗은 벽 끝(모서리·T자 이음)을 채운다. 긴 벽이 먼저 차지한다."""
     claimed = unary_union([p.poly for p in pieces]) if pieces else Polygon()
     for p in sorted(pieces, key=lambda p: -p.length):
+        if p.filled:
+            continue  # 채운 벽의 모서리는 채움이 그대로 맡음
         li, lj = lines[p.lines[0]], lines[p.lines[1]]
         ends_i = (li.s0, li.s1)
         sj = sorted(_proj(lj.point(s), p.theta)[0] for s in (lj.s0, lj.s1))
@@ -267,7 +275,19 @@ def fill_corners(pieces: list[WallPiece], lines: list[Line]) -> None:
             reach = max(reach_i, reach_j)
             if reach <= 1.0 or min(reach_i, reach_j) > 1.0:
                 continue  # 둘 다 끝났거나 둘 다 계속됨 (그 쪽은 다른 짝이 맡음)
-            ext = min(reach, MAX_CORNER)
+            if reach > MAX_CORNER:
+                # 한쪽 면만 계속됨: 가까이에 이어지는 벽이 있을 때 거기까지만 (T자 이음). 없으면 벽이 끝난 것
+                probe = p.rect(min(s_end, s_end + sign * MAX_CORNER), max(s_end, s_end + sign * MAX_CORNER))
+                ahead = [
+                    min(abs(_proj(c, p.theta)[0] - s_end) for c in _coords(hit))
+                    for q in pieces
+                    if q is not p and (hit := probe.buffer(-1.0).intersection(q.poly)).area > 1.0
+                ]
+                if not ahead:
+                    continue
+                ext = min(ahead) + 1.0
+            else:
+                ext = reach
             zone = p.rect(min(s_end, s_end + sign * ext), max(s_end, s_end + sign * ext))
             free = zone.difference(claimed)
             if free.area < 1.0:
@@ -286,6 +306,93 @@ def fill_corners(pieces: list[WallPiece], lines: list[Line]) -> None:
             claimed = claimed.union(p.poly)
 
 
+def solid_fills(polys: list[PolyRec]) -> Polygon | MultiPolygon:
+    """벽 채움(`wall_hatch`의 단색 채움) = 도면이 직접 알려 주는 벽 단면 (FR-7)."""
+    shapes = [Polygon(p.points).buffer(0) for p in polys if p.role == "wall_hatch" and p.hatch and p.solid]
+    if not shapes:
+        return Polygon()
+    u = unary_union(shapes).buffer(1.0, join_style="mitre").buffer(-1.0, join_style="mitre")
+    keep = [g for g in _polygons(u) if g.area >= MIN_FILL_AREA]
+    return unary_union(keep) if keep else Polygon()
+
+
+def fit_to_fills(pieces: list[WallPiece], fills: Polygon | MultiPolygon) -> list[WallPiece]:
+    """벽 조각을 채움에 맞춘다: 채운 벽은 채움 범위까지만, 채움 사이의 빈 바닥을 벽으로 본 쌍은 버린다."""
+    if fills.is_empty:
+        return pieces
+    edge = fills.boundary.buffer(5.0)
+    solid = fills.buffer(1.0)
+    out = []
+    for p in pieces:
+        hit = p.poly.intersection(fills)
+        if hit.area < 0.2 * p.poly.area:
+            faces = [
+                LineString([_pt(p, p.s0, d), _pt(p, p.s1, d)]).intersection(edge).length for d in (p.d0, p.d1)
+            ]
+            if p.thickness > FILL_THICK or min(faces) > 0.7 * p.length:
+                continue
+            out.append(p)
+            continue
+        for g in _polygons(hit):
+            ss = [_proj(c, p.theta)[0] for c in g.exterior.coords]
+            if max(ss) - min(ss) < MIN_OVERLAP / 2:
+                continue
+            q = WallPiece(p.theta, p.d0, p.d1, min(ss), max(ss), p.role, Polygon(), p.lines, filled=True)
+            # 선이 짧게 끊겨 있어도 채움이 이어지는 데까지가 벽이다 (문 옆 짧은 벽 끝)
+            q.s0 -= _filled_reach(q, q.s0, -1, solid)
+            q.s1 += _filled_reach(q, q.s1, 1, solid)
+            q.poly = q.rect(q.s0, q.s1)
+            if not any(
+                o.filled and o.poly.symmetric_difference(q.poly).area < 0.05 * q.poly.area for o in out
+            ):
+                out.append(q)
+    return out
+
+
+def _filled_reach(p: WallPiece, s_end: float, sign: int, solid: Polygon | MultiPolygon) -> float:
+    """벽 끝에서 같은 두께로 채움이 이어지는 거리."""
+    far = s_end + sign * MAX_GAP
+    probe = p.rect(min(s_end, far), max(s_end, far))
+    holes = [g for g in _polygons(probe.difference(solid)) if g.area > 100.0]
+    if not holes:
+        return MAX_GAP
+    return max(0.0, min(abs(_proj(c, p.theta)[0] - s_end) for g in holes for c in g.exterior.coords) - 1.0)
+
+
+def drop_thresholds(pieces: list[WallPiece], arcs: list[ArcRec]) -> list[WallPiece]:
+    """문 자리를 가로지르는 문지방 선 쌍을 벽에서 뺀다: 채움이 없고, 길이가 문 폭과 같고, 닫힌 문짝 위에 놓인 것."""
+    doors = [a for a in arcs if a.radius >= MIN_GAP and 60.0 <= _angle_span(a) <= 180.0]
+
+    def is_threshold(p: WallPiece) -> bool:
+        near = p.poly.buffer(DOOR_TOL)
+        return any(
+            abs(p.length - a.radius) <= 1.5 * DOOR_TOL
+            and near.contains(Point(a.center))
+            and near.contains(Point(_closed_end(a, p)))
+            for a in doors
+        )
+
+    return [p for p in pieces if p.filled or not is_threshold(p)]
+
+
+def _polygons(g) -> list[Polygon]:
+    if g.is_empty:
+        return []
+    if isinstance(g, Polygon):
+        return [g]
+    return [p for sub in getattr(g, "geoms", []) for p in _polygons(sub)]
+
+
+def _without_holes(g: Polygon) -> list[Polygon]:
+    """구멍 있는 다각형을 구멍 없는 조각으로 나눈다 (장면 명세의 외곽은 구멍을 못 가짐)."""
+    if not g.interiors:
+        return [g]
+    c = Polygon(g.interiors[0]).centroid
+    x0, y0, x1, y1 = g.bounds
+    left, right = box(x0 - 1, y0 - 1, c.x, y1 + 1), box(c.x, y0 - 1, x1 + 1, y1 + 1)
+    return [q for half in (left, right) for h in _polygons(g.intersection(half)) for q in _without_holes(h)]
+
+
 # ---------------------------------------------------------------- 문·창
 
 
@@ -299,6 +406,7 @@ class OpeningFound:
     pieces: list[int]
     handles: list[str] = field(default_factory=list)
     wall_id: str = ""
+    zone: Polygon | None = None
 
 
 @dataclass
@@ -389,111 +497,24 @@ def match_openings(
     어느 틈에도 없는 문 호는 PLAN-010."""
     found: list[OpeningFound] = []
     used_arcs: set[int] = set()
+    taken: list[Polygon] = []  # 이미 문·창을 놓은 틈 (겹쳐 그린 벽 때문에 같은 틈이 두 번 나오는 경우)
+    # 문 호가 있는 틈부터: 같은 자리를 창·미닫이가 먼저 차지하지 않게
+    swing_arcs = [Point(a.center) for a in arcs if 60.0 <= _angle_span(a) <= 180.0 and a.radius >= MIN_GAP]
+    gaps = sorted(
+        gaps, key=lambda g: not any(g.zone.distance(c) <= pieces[g.piece].thickness for c in swing_arcs)
+    )
     for gap in gaps:
-        p = pieces[gap.piece]
-        g_len = gap.s1 - gap.s0
-        zone_near = gap.zone.buffer(p.thickness + DOOR_TOL)
-        near = [
-            (i, a)
-            for i, a in enumerate(arcs)
-            if i not in used_arcs and zone_near.contains(Point(a.center)) and 60.0 <= _angle_span(a) <= 180.0
-        ]
-        center = p.center_point((gap.s0 + gap.s1) / 2)
-        rotation = round(p.theta % 180.0, 3)
-        pieces_idx = [gap.piece] + ([gap.other] if gap.other is not None else [])
-        tol = max(DOOR_TOL, DOOR_TOL_RATIO * g_len)
-        single = [(i, a) for i, a in near if abs(a.radius - g_len) <= tol]
-        double = None
-        for x in range(len(near)):
-            for y in range(x + 1, len(near)):
-                (i, a), (j, b) = near[x], near[y]
-                if (
-                    abs(a.radius + b.radius - g_len) <= tol
-                    and math.dist(a.center, b.center) >= g_len - tol * 2
-                ):
-                    double = ((i, a), (j, b))
-        if double and not single:
-            (i, a), (j, b) = double
-            used_arcs |= {i, j}
-            width = _frame_width(a.radius + b.radius, g_len, a.handle, notices)
-            found.append(
-                OpeningFound("door", center, width, rotation, "double", pieces_idx, [a.handle, b.handle])
-            )
+        if any(gap.zone.intersection(z).area > 0.4 * min(gap.zone.area, z.area) for z in taken):
             continue
-        if single:
-            i, a = min(single, key=lambda x: abs(x[1].radius - g_len))
-            used_arcs.add(i)
-            swing = _arc_swing(a, p, center)
-            width = _frame_width(round(a.radius, 3), g_len, a.handle, notices)
-            found.append(OpeningFound("door", center, width, rotation, swing, pieces_idx, [a.handle]))
-            continue
-        # 긴 틈 안의 문 여러 개 (문 사이 짧은 벽 끝이 틈을 막지 않는 경우): 호마다 경첩에서 벽 방향으로 폭/2
-        many = [(i, a) for i, a in near if MIN_GAP - 1 <= a.radius <= g_len - tol]
-        if many:
-            for i, a in many:
-                used_arcs.add(i)
-                closed = _closed_end(a, p)
-                hinge_s = _proj(a.center, p.theta)[0]
-                s_mid = hinge_s + (_proj(closed, p.theta)[0] - hinge_s) / 2
-                s_mid = min(max(s_mid, gap.s0 + a.radius / 2), gap.s1 - a.radius / 2)
-                c = p.center_point(s_mid)
-                found.append(
-                    OpeningFound(
-                        "door", c, round(a.radius, 3), rotation, _arc_swing(a, p, c), pieces_idx, [a.handle]
-                    )
-                )
-            continue
-        # 미닫이: 틈 안에 벽과 평행한 문짝 선 (FR-10)
-        inner = gap.zone.buffer(2.0)
-        leaf = _parallel_cover(door_segs or [], inner, p.theta)
-        if leaf and _cover_len(leaf) >= 0.6 * g_len:
-            handles = [h for _, h in leaf]
-            found.append(
-                OpeningFound("door", center, round(g_len, 3), rotation, "sliding", pieces_idx, handles)
-            )
-            notices.add(
-                "PLAN-012",
-                "info",
-                f"열림 호가 없는 문(폭 {g_len:.0f}mm)을 미닫이로 처리했습니다.",
-                handles[0],
-            )
-            continue
-        # 창: 틈 안의 평행한 창틀 선
-        ivs = []
-        handles = []
-        for s in window_segs:
-            if _angle_diff(_theta(s.a, s.b), p.theta) > ANGLE_TOL:
-                continue
-            ls = LineString([s.a, s.b])
-            if not ls.intersects(inner) or ls.intersection(inner).length < MIN_OVERLAP / 2:
-                continue
-            sa, sb = _proj(s.a, p.theta)[0], _proj(s.b, p.theta)[0]
-            ivs.append((min(sa, sb), max(sa, sb)))
-            handles.append(s.handle)
-        if ivs:
-            ivs.sort()
-            runs = [list(ivs[0])]
-            for a0, a1 in ivs[1:]:
-                if a0 <= runs[-1][1] + WINDOW_JOIN:
-                    runs[-1][1] = max(runs[-1][1], a1)
-                else:
-                    runs.append([a0, a1])
-            for r0, r1 in runs:
-                r0, r1 = max(r0, gap.s0), min(r1, gap.s1)
-                if r1 - r0 >= MIN_GAP / 2:
-                    found.append(
-                        OpeningFound(
-                            "window",
-                            p.center_point((r0 + r1) / 2),
-                            round(r1 - r0, 3),
-                            rotation,
-                            None,
-                            pieces_idx,
-                            handles,
-                        )
-                    )
+        n_before = len(found)
+        _match_gap(pieces, gap, arcs, used_arcs, window_segs, notices, door_segs or [], found)
+        if len(found) > n_before:
+            taken.append(gap.zone)
+            for o in found[n_before:]:
+                o.zone = gap.zone
+    _absorb_two_way(arcs, used_arcs)
     for i, a in enumerate(arcs):
-        if i not in used_arcs and 60.0 <= _angle_span(a) <= 180.0:
+        if i not in used_arcs and a.radius >= MIN_GAP and 60.0 <= _angle_span(a) <= 180.0:
             notices.add(
                 "PLAN-010",
                 "error",
@@ -501,6 +522,129 @@ def match_openings(
                 a.handle,
             )
     return found
+
+
+def _absorb_two_way(arcs: list[ArcRec], used: set[int]) -> None:
+    """양쪽으로 열리는 문: 이미 쓴 호와 경첩이 같고 반지름이 비슷한 호는 같은 문이다 (실제 도면 1)."""
+    for i, a in enumerate(arcs):
+        if i in used:
+            continue
+        for j in tuple(used):
+            b = arcs[j]
+            if math.dist(a.center, b.center) <= 150.0 and abs(a.radius - b.radius) <= 0.1 * b.radius:
+                used.add(i)
+                break
+
+
+def _match_gap(
+    pieces: list[WallPiece],
+    gap: Gap,
+    arcs: list[ArcRec],
+    used_arcs: set[int],
+    window_segs: list[Seg],
+    notices: Notices,
+    door_segs: list[Seg],
+    found: list[OpeningFound],
+) -> None:
+    """틈 하나에서 문 또는 창을 찾아 found에 더한다."""
+    p = pieces[gap.piece]
+    g_len = gap.s1 - gap.s0
+    zone_near = gap.zone.buffer(p.thickness + DOOR_TOL)
+    near = [
+        (i, a)
+        for i, a in enumerate(arcs)
+        if i not in used_arcs and zone_near.contains(Point(a.center)) and 60.0 <= _angle_span(a) <= 180.0
+    ]
+    center = p.center_point((gap.s0 + gap.s1) / 2)
+    rotation = round(p.theta % 180.0, 3)
+    pieces_idx = [gap.piece] + ([gap.other] if gap.other is not None else [])
+    tol = max(DOOR_TOL, DOOR_TOL_RATIO * g_len)
+    single = [(i, a) for i, a in near if abs(a.radius - g_len) <= tol]
+    double = None
+    for x in range(len(near)):
+        for y in range(x + 1, len(near)):
+            (i, a), (j, b) = near[x], near[y]
+            if abs(a.radius + b.radius - g_len) <= tol and math.dist(a.center, b.center) >= g_len - tol * 2:
+                double = ((i, a), (j, b))
+    if double and not single:
+        (i, a), (j, b) = double
+        used_arcs.update((i, j))
+        width = _frame_width(a.radius + b.radius, g_len, a.handle, notices)
+        found.append(
+            OpeningFound("door", center, width, rotation, "double", pieces_idx, [a.handle, b.handle])
+        )
+        return
+    if single:
+        i, a = min(single, key=lambda x: abs(x[1].radius - g_len))
+        used_arcs.add(i)
+        swing = _arc_swing(a, p, center)
+        width = _frame_width(round(a.radius, 3), g_len, a.handle, notices)
+        found.append(OpeningFound("door", center, width, rotation, swing, pieces_idx, [a.handle]))
+        return
+    # 긴 틈 안의 문 여러 개 (문 사이 짧은 벽 끝이 틈을 막지 않는 경우): 호마다 경첩에서 벽 방향으로 폭/2
+    many = [(i, a) for i, a in near if MIN_GAP - 1 <= a.radius <= g_len - tol]
+    if many:
+        for i, a in many:
+            used_arcs.add(i)
+            closed = _closed_end(a, p)
+            hinge_s = _proj(a.center, p.theta)[0]
+            s_mid = hinge_s + (_proj(closed, p.theta)[0] - hinge_s) / 2
+            s_mid = min(max(s_mid, gap.s0 + a.radius / 2), gap.s1 - a.radius / 2)
+            c = p.center_point(s_mid)
+            found.append(
+                OpeningFound(
+                    "door", c, round(a.radius, 3), rotation, _arc_swing(a, p, c), pieces_idx, [a.handle]
+                )
+            )
+        return
+    # 미닫이: 틈 안에 벽과 평행한 문짝 선 (FR-10)
+    inner = gap.zone.buffer(2.0)
+    # 문짝을 벽면에 붙여 벽 바깥쪽에 그리기도 한다 (실제 도면 2 세탁실)
+    leaf = _parallel_cover(door_segs, gap.zone.buffer(SLIDE_OFFSET), p.theta)
+    if leaf and _cover_len(leaf) >= 0.6 * g_len:
+        handles = [h for _, h in leaf]
+        found.append(OpeningFound("door", center, round(g_len, 3), rotation, "sliding", pieces_idx, handles))
+        notices.add(
+            "PLAN-012",
+            "info",
+            f"열림 호가 없는 문(폭 {g_len:.0f}mm)을 미닫이로 처리했습니다.",
+            handles[0],
+        )
+        return
+    # 창: 틈 안의 평행한 창틀 선
+    ivs = []
+    handles = []
+    for s in window_segs:
+        if _angle_diff(_theta(s.a, s.b), p.theta) > ANGLE_TOL:
+            continue
+        ls = LineString([s.a, s.b])
+        if not ls.intersects(inner) or ls.intersection(inner).length < MIN_OVERLAP / 2:
+            continue
+        sa, sb = _proj(s.a, p.theta)[0], _proj(s.b, p.theta)[0]
+        ivs.append((min(sa, sb), max(sa, sb)))
+        handles.append(s.handle)
+    if ivs:
+        ivs.sort()
+        runs = [list(ivs[0])]
+        for a0, a1 in ivs[1:]:
+            if a0 <= runs[-1][1] + WINDOW_JOIN:
+                runs[-1][1] = max(runs[-1][1], a1)
+            else:
+                runs.append([a0, a1])
+        for r0, r1 in runs:
+            r0, r1 = max(r0, gap.s0), min(r1, gap.s1)
+            if r1 - r0 >= MIN_GAP / 2:
+                found.append(
+                    OpeningFound(
+                        "window",
+                        p.center_point((r0 + r1) / 2),
+                        round(r1 - r0, 3),
+                        rotation,
+                        None,
+                        pieces_idx,
+                        handles,
+                    )
+                )
 
 
 def _closed_end(a: ArcRec, p: WallPiece) -> Pt:
@@ -586,7 +730,107 @@ def find_columns(polys: list[PolyRec], fills: list[PolyRec]) -> tuple[list[Polyg
     return cols, handles
 
 
+# ---------------------------------------------------------------- 창틀 띠
+
+
+def window_bands(
+    window_segs: list[Seg], taken: Polygon | MultiPolygon
+) -> list[tuple[Polygon, float, Pt, float, list[str]]]:
+    """벽 선 없이 창틀 선만으로 그린 외벽 (발코니 창, 커튼월) → (띠 외곽, 각도, 가운데, 길이, 핸들).
+
+    taken(이미 찾은 벽·문·창 자리)과 겹치는 부분은 뺀다.
+    """
+    lines = [ln for ln in merge_lines(window_segs) if ln.length >= MIN_GAP]
+    parent = list(range(len(lines)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(lines):
+        for j in range(i):
+            b = lines[j]
+            if _angle_diff(a.theta, b.theta) > 0.3 or abs(a.theta - b.theta) > 90:
+                continue
+            overlap = min(a.s1, b.s1) - max(a.s0, b.s0)
+            same_line = abs(a.offset - b.offset) <= 2 * JOIN_TOL
+            if (same_line and overlap >= -WINDOW_JOIN) or (
+                abs(a.offset - b.offset) <= BAND_MAX / 2 and overlap >= 0.5 * min(a.length, b.length)
+            ):
+                parent[find(i)] = find(j)
+    groups: dict[int, list[Line]] = {}
+    for i, ln in enumerate(lines):
+        groups.setdefault(find(i), []).append(ln)
+    out = []
+    blocked = taken.buffer(1.0)
+    for g in groups.values():
+        d0, d1 = min(x.offset for x in g), max(x.offset for x in g)
+        if not MIN_THICK / 2 <= d1 - d0 <= BAND_MAX:
+            continue
+        ref = g[0]
+        handles = sorted({h for x in g for h in x.handles})
+        s0, s1 = min(x.s0 for x in g), max(x.s1 for x in g)
+        band = Polygon([ref.point(s0, d0), ref.point(s1, d0), ref.point(s1, d1), ref.point(s0, d1)])
+        for part in _polygons(band.difference(blocked)):
+            ss = [_proj(c, ref.theta)[0] for c in part.exterior.coords]
+            a0, a1 = min(ss), max(ss)
+            if a1 - a0 < MIN_GAP or part.area < 0.6 * (a1 - a0) * (d1 - d0):
+                continue
+            rect = Polygon([ref.point(a0, d0), ref.point(a1, d0), ref.point(a1, d1), ref.point(a0, d1)])
+            out.append((rect, ref.theta, ref.point((a0 + a1) / 2, (d0 + d1) / 2), a1 - a0, handles))
+    return out
+
+
+def curved_corners(arcs: list[ArcRec]) -> list[Polygon]:
+    """중심이 같은 두 호(곡선 외벽의 안팎 면) → 부채꼴 띠."""
+    out = []
+    used: set[int] = set()
+    for i, a in enumerate(arcs):
+        if i in used:
+            continue
+        near = [
+            (abs(a.radius - b.radius), j)
+            for j, b in enumerate(arcs)
+            if j != i
+            and j not in used
+            and math.dist(a.center, b.center) <= MIN_THICK
+            and MIN_THICK <= abs(a.radius - b.radius) <= BAND_MAX
+            and abs(a.span - b.span) <= 5.0
+        ]
+        if not near:
+            continue
+        j = max(near)[1]
+        b = arcs[j]
+        used |= {i, j}
+        n = 12
+        pa = [a.point(a.start_angle + a.span * k / n) for k in range(n + 1)]
+        pb = [b.point(b.start_angle + b.span * k / n) for k in range(n + 1)]
+        ring = Polygon(pa + pb[::-1]).buffer(0)
+        if isinstance(ring, Polygon) and ring.area > 0:
+            out.append(ring)
+    return out
+
+
 # ---------------------------------------------------------------- 전체
+
+
+def split_rooms(barrier: Polygon | MultiPolygon) -> list[Polygon]:
+    """벽·문·창으로 막힌 선 사이의 닫힌 빈 곳 (1㎡ 이상)."""
+    if barrier.is_empty:
+        return []
+    closed = barrier.buffer(CRACK, join_style="mitre").buffer(-CRACK, join_style="mitre")
+    x0, y0, x1, y1 = closed.bounds
+    free = box(x0 - 1000, y0 - 1000, x1 + 1000, y1 + 1000).difference(closed)
+    rooms = []
+    for g in _polygons(free):
+        if g.bounds[0] < x0 - 500 or g.area < MIN_ROOM_AREA:  # 바깥
+            continue
+        r = _clean(Polygon(g.exterior))
+        if not isinstance(r, Polygon):
+            r = max(r.geoms, key=lambda x: x.area)
+        rooms.append(r)
+    return rooms
 
 
 @dataclass
@@ -606,6 +850,7 @@ def reconstruct(
     layer_map: LayerMap,
     notices: Notices,
     door_segs: list[Seg] | None = None,
+    outer_arcs: list[ArcRec] | None = None,
 ) -> PlanGeometry:
     """벽 → 기둥 → 문·창 → 실 순서로 평면을 재구성한다."""
     hidden = [s for s in segments if layer_map.ignores_linetype(s.role or "", s.layer, s.linetype)]
@@ -613,9 +858,14 @@ def reconstruct(
     columns, col_handles = find_columns(polys, fills)
     solid = [s for s in segments if s not in hidden and s.handle not in col_handles]
     lines = merge_lines(solid)
-    pieces = pair_lines(lines)
+    solids = solid_fills(polys)
+    pieces = drop_thresholds(fit_to_fills(pair_lines(lines), solids), arcs)
     fill_corners(pieces, lines)
-    gaps = find_gaps(pieces, columns)
+    body = unary_union([p.poly for p in pieces]) if pieces else Polygon()
+    rest = solids.difference(body).buffer(-2.0, join_style="mitre").buffer(2.0, join_style="mitre")
+    rest_parts = [q for g in _polygons(rest) if g.area >= 1000 for q in _without_holes(g)]
+    columns = [c for c in columns if c.difference(solids).area > 0.1 * c.area]
+    gaps = find_gaps(pieces, columns + rest_parts)
     openings = match_openings(pieces, gaps, arcs, window_segs, notices, door_segs)
 
     # 개구부가 있는 틈으로 벽 조각을 잇는다
@@ -631,7 +881,8 @@ def reconstruct(
     closures: list[Polygon] = []  # 문·창 없는 틈 (통로): 실을 나누는 데만 씀
     for gap in gaps:
         if not any(gap.piece in o.pieces and _same_gap(o, gap, pieces) for o in openings):
-            closures.append(gap.zone)
+            if gap.s1 - gap.s0 <= PASSAGE_MAX:
+                closures.append(gap.zone)
             continue
         bridge.setdefault(gap.piece, []).append(gap.zone)
         if gap.other is not None:
@@ -642,47 +893,62 @@ def reconstruct(
     for i in range(len(pieces)):
         groups.setdefault(find(i), []).append(i)
     walls: list[tuple[Polygon, str]] = []
-    group_poly: dict[int, int] = {}
-    for root, idx in groups.items():
+    placed: Polygon | MultiPolygon = Polygon()
+    # 문·창이 있는 벽부터 놓고, 뒤의 벽은 겹치는 모서리를 뺀다
+    for idx in sorted(groups.values(), key=lambda v: not any(i in bridge for i in v)):
         shapes = [pieces[i].poly for i in idx] + [z for i in idx for z in bridge.get(i, [])]
         u = unary_union(shapes).buffer(0.01).buffer(-0.01)
+        if solids.area > 0 and not placed.is_empty:
+            u = u.difference(placed)
+        placed = unary_union([placed, u])
         role = (
             "partition"
             if sum(pieces[i].length for i in idx if pieces[i].role == "partition")
             > sum(pieces[i].length for i in idx if pieces[i].role != "partition")
             else "wall"
         )
-        for g in u.geoms if isinstance(u, MultiPolygon) else [u]:
+        for g in [q for h in _polygons(u) for q in _without_holes(h)]:
             if g.area < 1.0:
                 continue
-            group_poly[root] = len(walls)
             for i in idx:
                 pieces[i].group = len(walls)
-            walls.append((_clean(g), role))
-    for c in columns:
-        walls.append((_clean(c), "wall"))
+            walls.extend((q, role) for q in _polygons(_clean(g)))
+    for c in columns + rest_parts:
+        walls.extend((q, "wall") for q in _polygons(_clean(c)))
     for o in openings:
-        o.pieces = [pieces[i].group for i in o.pieces]
+        zone = o.zone
+        hits = [w.intersection(zone).area for w, _ in walls] if zone is not None else []
+        o.pieces = [hits.index(max(hits))] if hits else [pieces[i].group for i in o.pieces]
+    taken = unary_union([w for w, _ in walls]) if walls else Polygon()
+    for rect, theta, center, length, handles in window_bands(window_segs, taken):
+        openings.append(
+            OpeningFound(
+                "window",
+                center,
+                round(length, 3),
+                round(theta % 180.0, 3),
+                None,
+                [len(walls)],
+                handles,
+                zone=rect,
+            )
+        )
+        walls.append((_clean(rect), "wall"))
+    for ring in curved_corners(outer_arcs or []):
+        for g in _polygons(ring.difference(taken)):
+            if g.area >= MIN_FILL_AREA / 2:
+                walls.extend((q, "wall") for q in _polygons(_clean(g)))
 
     wall_union = unary_union([w for w, _ in walls]) if walls else Polygon()
     closed = unary_union([wall_union, *closures]) if closures else wall_union
-    # 틈으로 찾지 못한 문·통로(벽 끝이 다른 벽과 어긋난 곳)도 닫히게 좁은 틈(1.2m 미만)을 메워 실을 나눈다
-    if not closed.is_empty:
-        closed = closed.buffer(ROOM_CLOSE, join_style="mitre").buffer(-ROOM_CLOSE, join_style="mitre")
-    rooms = []
-    for g in closed.geoms if isinstance(closed, MultiPolygon) else [closed]:
-        if g.is_empty:
-            continue
-        for ring in g.interiors:
-            r = Polygon(ring)
-            if r.area >= MIN_ROOM_AREA:
-                c = _clean(r)
-                if isinstance(c, MultiPolygon):
-                    c = max(c.geoms, key=lambda x: x.area)
-                rooms.append(c)
+    # 창틀 선과 벽 사이의 가는 틈은 메우고, 벽·창으로 둘러싸인 빈 곳을 실로 본다
+    frames = [LineString([s.a, s.b]).buffer(5.0, cap_style="flat") for s in window_segs if s.length > 0]
+    rooms = split_rooms(unary_union([closed, *frames]))
 
     # 짝을 못 찾은 벽 선 (PLAN-001)
     cover = wall_union.buffer(5.0) if not wall_union.is_empty else Polygon()
+    if not solids.is_empty:
+        cover = cover.union(solids.buffer(5.0))
     for s in solid:
         if s.from_arc or s.length < 50:
             continue
