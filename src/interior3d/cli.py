@@ -16,6 +16,8 @@ SUBCOMMAND_MODULES: tuple[str, ...] = (
     "interior3d.plan_parser.cli",
     "interior3d.scene_builder.cli",
     "interior3d.project.cli",
+    "interior3d.library.cli",
+    "interior3d.asset_gen.cli",
 )
 
 

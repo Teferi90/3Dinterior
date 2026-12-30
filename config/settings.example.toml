@@ -41,14 +41,85 @@ preview_width_px = 960
 monthly_warn_usd = 100
 monthly_limit_usd = 130
 
+[library]
+# 에셋 라이브러리 (docs/modules/03-asset-library.md). 폴더 = <data_dir>/library
+furniture_prefix = { sofa = "SOFA", chair = "CHAIR", table = "TABLE", dining_table = "DTABLE", bed = "BED", shelf = "SHELF", lighting = "LAMP", appliance = "APPL", deco = "DECO" }
+finish_prefix = { floor = "FL", wall = "WL", ceiling = "CL", tile = "TL", film = "FM" }
+paint_prefix = "PT"
+category_ko = { sofa = "소파", chair = "의자", table = "거실 테이블", dining_table = "식탁", bed = "침대", shelf = "수납·선반", lighting = "조명", appliance = "가전", deco = "소품", floor = "바닥", wall = "벽", ceiling = "천장", tile = "타일", film = "필름" }
+
+[library.label_alias]        # 도면 이름 문자 → 분류 (에셋 추천용. 이름에 이 글자가 들어 있으면)
+"소파" = "sofa"
+"쇼파" = "sofa"
+"라운지체어" = "chair"
+"의자" = "chair"
+"체어" = "chair"
+"스툴" = "chair"
+"식탁" = "dining_table"
+"회의테이블" = "table"
+"테이블" = "table"
+"책상" = "table"
+"데스크" = "table"
+"침대" = "bed"
+"매트리스" = "bed"
+"책장" = "shelf"
+"선반" = "shelf"
+"수납" = "shelf"
+"캐비닛" = "shelf"
+"옷장" = "shelf"
+"서랍" = "shelf"
+"펜던트" = "lighting"
+"스탠드" = "lighting"
+"조명" = "lighting"
+"냉장고" = "appliance"
+"세탁기" = "appliance"
+"건조기" = "appliance"
+"에어컨" = "appliance"
+"정수기" = "appliance"
+"복합기" = "appliance"
+"TV" = "appliance"
+"화분" = "deco"
+"액자" = "deco"
+"러그" = "deco"
+
 [tripo]
+# 사진 → 3D 가구 (docs/modules/02-asset-generator.md). 요금 단위는 크레딧, 1크레딧 = 0.07위안 (2026-12 확인)
 api_key_env = "TRIPO_API_KEY"
 max_retries_per_asset = 3
+base_url = "https://openapi.tripo3d.com/v3"
+model = "v3.5-20261108"
+texture = true
+pbr = true
+texture_quality = "standard"
+geometry_quality = "detailed"
+usd_per_credit = 0.01        # 장부 환산용 (0.07위안 ≈ $0.01)
+credits_base = 40            # 재질 포함 1회
+credits_detailed_geometry = 15
+credits_hd_texture = 10      # texture_quality = "detailed"일 때
+front_axis = "+x"            # Tripo 결과(glTF, Y 위)에서 정면이 향하는 축. 첫 실제 생성 때 확인해 맞춤
+poll_start_s = 3
+poll_max_s = 15
+timeout_s = 600
+
+[asset_gen]
+min_photo_px = 1000          # 긴 변이 이보다 작으면 ASSET-001
+min_finish_px = 500          # 마감재 사진 짧은 변이 이보다 작으면 ASSET-040
+max_faces = 300000
+lowpoly_faces = 20000
+distortion_warn = 1.15       # 축별 배율 최대/최소가 이보다 크면 ASSET-020
+size_check_mm = [50, 10000]  # 이 범위 밖 치수는 확인 요청
+finish_px = 1024
+finish_blend_ratio = 0.12    # 이음새를 없애려고 섞는 폭 (잘라낸 정사각형 대비)
+normal_strength = 2.0
+roughness_by_gloss = { glossy = 0.1, satin = 0.4, matte = 0.8 }
 
 [spec_extract]
 enabled = false          # AI 자동 채우기. 켜려면 true + .env의 ANTHROPIC_API_KEY
-model = ""               # 사용할 Claude 모델 id
+model = "claude-opus-5-6"   # 사용할 Claude 모델 id
 api_key_env = "ANTHROPIC_API_KEY"
+usd_per_mtok_in = 4.0    # 비용 장부용 단가 (모델을 바꾸면 같이 바꿈)
+usd_per_mtok_out = 20.0
+estimate_usd = 0.10      # 호출 전 예약 금액 (건당)
 
 [nl_edit]
 enabled = false          # 자연어 수정 (모듈 8)

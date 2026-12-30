@@ -1,0 +1,1 @@
+{ "task_id": "task-0001", "type": "image_to_model", "status": "failed", "error_code": 2003, "error_message": "generation failed" }

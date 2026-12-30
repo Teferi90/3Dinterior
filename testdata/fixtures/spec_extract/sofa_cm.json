@@ -1,0 +1,9 @@
+{
+  "name_ko": "모던 3인 소파",
+  "maker": "예시가구",
+  "model_name": null,
+  "width": { "value": 220, "unit": "cm", "text": "W220" },
+  "depth": { "value": 0.95, "unit": "m", "text": "D 0.95m" },
+  "height": { "value": 82, "unit": null, "text": "H82" },
+  "colors": ["베이지", "차콜"]
+}
