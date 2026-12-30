@@ -145,4 +145,13 @@ interior3d preview scene.json --camera CAM-01            # .blend 저장 없이 
 - 실행 층 `scene_builder/blender/`: 컬렉션 7개, 불리언 적용, 재질(미리보기 색은 `presets.toml`), Workbench 미리보기, `.blend` 저장
 - 통과: AT-1~7 (`tests/unit/scene_builder`), AT-8, 9, 10, 15, 16(절대 경로만), 19 (`tests/blender`)
 - AT-20 참고: 클라우드 작업 환경(GPU 없음, 소프트웨어 OpenGL)에서 `02-living-kitchen` EEVEE 960px 35초, Workbench 1초 미만. 실제 도면 2(객체 197개) 조립+미리보기 3장 3.6초
-- 아직(3주차): 라이브러리 GLB 가구·색상 변형(AT-11·12), 마감재 이미지·무늬 크기(AT-13), 조명 프리셋(AT-14), 묶음 manifest(AT-16 나머지), SCENE-010/020(AT-17·18)
+
+### 3주차 구현 범위 (작업 순서 2·3: 가구와 마감재)
+
+- 라이브러리 가구 배치: 같은 코드는 메시 하나를 함께 쓴다. 색상 변형은 그 객체의 재질만 바꾸고 직물 결은 살린다. 천장형은 에셋 높이로 천장에 붙인다
+- 마감재 이미지를 실제 무늬 크기로 깐다 (바닥·벽·천장·붙박이). 페인트는 색과 광택
+- 코드가 없거나 승인 전이면 가구는 회색 상자 + `SCENE-010`, 마감은 기본 색 + `SCENE-011`(새 코드). `--preview`에서는 검수 대기 에셋도 쓰고 경량 모델로 그린다
+- `SCENE-020`: 가구끼리 또는 가구와 벽이 50mm 넘게 겹치면 경고. 식탁·책상 밑에 들어간 의자는 정상으로 본다
+- 미리보기를 밝게 하고 `overview`를 더 위에서 내려다보게 바꿔, 앞쪽 벽에 가구가 가리지 않게 함
+- 통과: AT-11, 12, 13, 17 (`tests/blender/test_library_assets.py`), AT-17, 18 (`tests/unit/scene_builder`)
+- 아직: 조명 프리셋(AT-14), 묶음 manifest(AT-16 나머지), 사무실 PC 시간(AT-20, HC-3), 문·창 `asset_code` 배치

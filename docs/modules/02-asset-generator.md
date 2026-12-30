@@ -158,3 +158,28 @@ intake.json                    # 아래 형식
 
 - AT-1~13 통과, AT-14 1회 실행 기록(PR에 비용과 소요 시간)
 - HC-1~3 결과를 `docs/reports/asset-poc.md`에 정리 (샘플 프로젝트 도착 후)
+
+## 사용법
+
+```bash
+interior3d asset excel-template 목록.xlsx                          # 엑셀 일괄 등록 양식 만들기
+interior3d asset intake-excel 목록.xlsx --photos 사진폴더           # 검사만. --commit을 붙이면 정상인 줄을 접수
+interior3d asset finish 샘플.jpg --category tile --name "포세린 타일" --tile 600x600 --gloss matte   # 무료
+interior3d asset paint --name "웜 화이트" --hex "#F2EFE9"                                          # 무료
+interior3d asset gen                     # 접수한 가구 만들기 (Tripo 비용이 듦)
+interior3d asset regen SOFA-A01          # 다시 만들기 (비용이 듦)
+interior3d asset rotate | resize | color # 정면, 치수, 색 고치기 (무료)
+```
+
+세부 옵션은 각 명령에 `--help`를 붙이면 나온다.
+
+### 3주차 구현 범위
+
+- `src/interior3d/asset_gen/`: 접수 검사, 엑셀 양식·일괄 접수, AI 자동 채우기(기본 꺼짐), 배경 제거, Tripo v3 클라이언트, 치수 맞춤, 경량 모델, 썸네일, 마감재 이미지
+- 통과: AT-A1~A5, AT-1~13, AT-13b (`tests/unit/asset_gen`, 가짜 Tripo와 가짜 Claude). **AT-14(실제 생성)는 실행하지 않음**: Tripo 계정과 사람 허락이 필요
+- Tripo 규격은 2026-12-30 공식 문서 기준: 가구 1건 약 55크레딧(약 $0.55), 실패한 작업은 과금 없음, 결과 주소는 7일 동안 유효
+- 첫 실제 생성 때 확인할 것: 결과 모델의 정면 방향. 공식 문서에 좌표계 설명이 없어 설정 `[tripo] front_axis`로 두었다. 틀리면 이 값만 고친다
+- 결과가 시간 초과이거나 치수 맞춤에 실패한 시도는 과금됐을 수 있어 예상 비용을 장부에 적는다
+- 색상 변형: 기본 색은 사진 색 그대로 쓰고, 나머지 색만 재질 색을 바꾼다
+- 마감재는 사진 가운데 80%를 쓰고 가장자리를 섞으므로, 타일 줄눈이 필요하면 줄눈이 사진 안쪽에 있어야 한다. 줄눈이 테두리에만 있는 사진은 줄눈이 사라진다
+- `ASSET-040`은 작은 사진만 찾는다. 비스듬히 찍은 사진은 아직 찾지 못한다
