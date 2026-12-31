@@ -177,3 +177,14 @@ def test_blender_command_order(tmp_path: Path) -> None:
     if runner.shutil.which("blender") is None:
         with pytest.raises(runner.BlenderError):
             runner.blender_command(None, {"PATH": ""})
+
+
+def test_blender_found_in_windows_default_folder(tmp_path: Path) -> None:
+    """설정이 없어도 Windows 기본 설치 위치(ProgramFiles)의 Blender 5.2를 찾음."""
+    for ver in ("Blender 4.5", "Blender 5.2", "Blender 5.3"):
+        exe = tmp_path / "Blender Foundation" / ver / "blender.exe"
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b"")
+    found = runner.default_blender({"ProgramFiles": str(tmp_path)})
+    assert found is not None and Path(found).parent.name == "Blender 5.2"
+    assert runner.default_blender({}) is None

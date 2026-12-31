@@ -75,3 +75,16 @@ def test_at17_dwg_same_as_dxf(tmp_path: Path) -> None:
     b = parse_drawing([dwg], settings, project_id="t", work_dir=tmp_path / "conv").scene.to_dict()
     for k in ("walls", "openings", "rooms"):
         assert a[k] == b[k]
+
+
+def test_oda_found_in_windows_default_folder(tmp_path: Path) -> None:
+    """설정이 없어도 Windows 기본 설치 위치의 ODA File Converter(가장 새 버전)를 찾음."""
+    from interior3d.plan_parser.convert import default_oda
+
+    for ver in ("ODAFileConverter 25.12.0", "ODAFileConverter 26.10.0"):
+        exe = tmp_path / "ODA" / ver / "ODAFileConverter.exe"
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b"")
+    found = default_oda({"ProgramFiles": str(tmp_path)})
+    assert found is not None and "26.10.0" in found
+    assert default_oda({}) is None

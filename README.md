@@ -8,6 +8,7 @@
 
 | 문서 | 내용 | 주 독자 |
 |---|---|---|
+| [docs/windows-local-setup.md](docs/windows-local-setup.md) | 내 Windows PC에서 지금까지 만든 기능(도면 해석·3D 장면·미리보기)을 설치하고 돌려 보는 순서 | 사람 확인 담당 |
 | [docs/user-guide.md](docs/user-guide.md) | 시스템 완성 후 디자이너·상담 직원의 실제 작업 절차 (사진 폴더·파일 이름 규칙 포함) | 디자이너, 상담 직원 |
 | [CLAUDE.md](CLAUDE.md) | Claude Code가 매번 지켜야 할 규칙 (폴더, 버전, 테스트 명령, 금지 사항) | Claude Code |
 | [docs/roadmap.md](docs/roadmap.md) | 모듈 개발 순서, 주차별 일정, 각 단계에서 사람이 확인할 것 | 모두 |

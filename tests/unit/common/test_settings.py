@@ -6,7 +6,10 @@ import logging
 import shutil
 from pathlib import Path
 
-from interior3d.common.settings import REPO_ROOT, load_settings
+import pytest
+
+from interior3d.common import settings as settings_mod
+from interior3d.common.settings import REPO_ROOT, SettingsError, load_settings
 
 SECRET = "sk-test-DO-NOT-LOG-1234567890"
 
@@ -53,3 +56,60 @@ def test_at04_dotenv(tmp_path: Path, caplog) -> None:
     assert s.api_key("runpod").get_secret_value() == SECRET
     assert s.api_key("tripo") is None
     assert SECRET not in caplog.text
+
+
+def test_broken_settings_reports_line_and_fix(tmp_path: Path) -> None:
+    """settings.toml 문법 오류: 줄 번호, 문제의 줄, 고칠 방법을 한국어로 알려 줌."""
+    home = _home(tmp_path)
+    bad = home / "config" / "settings.toml"
+    bad.write_text("[paths]\noda_converter = \"\" 'C:\\ODA\\ODAFileConverter.exe'\n", encoding="utf-8")
+    with pytest.raises(SettingsError) as e:
+        load_settings(home=home, env={})
+    msg = e.value.message_ko
+    assert "2번째 줄" in msg and "oda_converter" in msg and '"" 를 지우고' in msg
+
+    bad.write_text('[paths]\nblender_bin = "C:\\Program Files\\Blender\\blender.exe"\n', encoding="utf-8")
+    with pytest.raises(SettingsError, match="작은따옴표"):
+        load_settings(home=home, env={})
+
+
+def test_settings_with_bom_and_single_quoted_windows_path(tmp_path: Path) -> None:
+    """메모장이 붙이는 BOM과 작은따옴표 Windows 경로를 읽음."""
+    home = _home(tmp_path)
+    text = "[paths]\nblender_bin = 'C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe'\n"
+    (home / "config" / "settings.toml").write_text(text, encoding="utf-8-sig")
+    s = load_settings(home=home, env={})
+    assert s.get("paths", "blender_bin").endswith("Blender 5.2\\blender.exe")
+
+
+def test_repo_local_settings_ignored_in_tests(tmp_path: Path, monkeypatch) -> None:
+    """테스트 중에는 저장소의 settings.toml·.env(사람 PC 전용)를 읽지 않음."""
+    home = _home(tmp_path)
+    (home / "config" / "settings.toml").write_text("깨진 = = 줄\n", encoding="utf-8")
+    (home / ".env").write_text(f"TRIPO_API_KEY={SECRET}\n", encoding="utf-8")
+    monkeypatch.setattr(settings_mod, "REPO_ROOT", home.resolve())
+    monkeypatch.setenv(settings_mod.SKIP_LOCAL_ENV, "1")
+    s = load_settings(home=home, env={})
+    assert s.source.name == "settings.example.toml" and s.api_key("tripo") is None
+    monkeypatch.setenv(settings_mod.SKIP_LOCAL_ENV, "0")
+    with pytest.raises(SettingsError):
+        load_settings(home=home, env={})
+
+
+def test_cli_prints_settings_error(tmp_path: Path, monkeypatch, capsys) -> None:
+    from interior3d.cli import main
+    from interior3d.common.settings import get_settings
+
+    home = _home(tmp_path)
+    (home / "config" / "settings.toml").write_text(
+        "[paths]\nblender_bin = C:\\blender.exe\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("INTERIOR3D_HOME", str(home))
+    get_settings.cache_clear()
+    try:
+        code = main(["parse", str(REPO_ROOT / "testdata" / "synthetic" / "dxf" / "c01_box_room.dxf")])
+    finally:
+        get_settings.cache_clear()
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "2번째 줄" in err and "작은따옴표" in err
