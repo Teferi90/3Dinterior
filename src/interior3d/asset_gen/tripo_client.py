@@ -1,9 +1,10 @@
 """Tripo API 클라이언트. Tripo 호출은 이 클래스 하나로만 한다 (FR-4).
 
-요청 형식을 확인한 공식 문서 (2026-12-30 확인):
-- https://developers.tripo3d.com/en/docs/generation-image-to-model/standard
-- https://developers.tripo3d.com/en/docs/generation-multiview-to-model/standard
-- https://developers.tripo3d.com/en/docs/files.md , task-lifecycle.md , billing.md , error-handling.md
+요청 형식을 확인한 공식 문서 (글로벌 사이트, 2026-12-31 확인):
+- https://developers.tripo3d.ai/en/docs/generation-image-to-model/standard
+- https://developers.tripo3d.ai/en/docs/generation-multiview-to-model/standard
+- https://developers.tripo3d.ai/en/docs/files.md , task-lifecycle.md , billing.md , error-handling.md
+중국 사이트(tripo3d.com)는 계정·키·잔액이 따로라서 글로벌 키가 통하지 않는다.
 실제 호출로는 아직 확인하지 않았다 (AT-14, 사람 허락 후).
 """
 
@@ -68,9 +69,7 @@ class TripoClient:
     def _call(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         key = self._settings.api_key("tripo")
         if key is None:
-            raise TripoError(
-                f"Tripo API 키가 없습니다. .env 파일의 {self._conf['api_key_env']}를 확인해 주세요."
-            )
+            raise TripoError("Tripo API 키가 없습니다. interior3d asset tripo-key 명령으로 넣어 주세요.")
         url = self._conf["base_url"].rstrip("/") + path
         try:
             r = self._client().request(
@@ -90,7 +89,10 @@ class TripoClient:
     @staticmethod
     def _reason(status: int, code: Any) -> str:
         if status == 401:
-            return "Tripo API 키가 올바르지 않습니다. 키를 확인해 주세요."
+            return (
+                "Tripo API 키가 올바르지 않습니다. 글로벌 사이트(developers.tripo3d.ai)에서 만든 키인지 "
+                "확인해 주세요."
+            )
         if status == 403 and code == 2010:
             return "Tripo 잔액이 부족합니다. Tripo 화면에서 충전해 주세요."
         if status == 429:
@@ -126,6 +128,13 @@ class TripoClient:
             payload["input"] = images["front"]
             path = "/generation/image-to-model"
         return str(self._call("POST", path, json=payload)["task_id"])
+
+    def balance(self) -> tuple[float, str]:
+        """남은 잔액과 통화. 과금되지 않는 호출이라 키 확인에 쓴다."""
+        d = self._call("GET", "/account/balance")
+        if d.get("balance_amount") is not None:
+            return float(d["balance_amount"]), str(d.get("currency") or "USD")
+        return float(d["balance"]) * float(self._conf["usd_per_credit"]), "USD"
 
     def get_task(self, task_id: str) -> dict[str, Any]:
         """작업 상태."""

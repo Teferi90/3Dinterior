@@ -292,7 +292,7 @@ def test_at13_no_api_key_leak(tmp_path: Path, caplog) -> None:
     def handler(req: httpx.Request) -> httpx.Response:
         seen.append(req)
         path = req.url.path
-        if req.url.host != "openapi.tripo3d.com":
+        if req.url.host != "openapi.tripo3d.ai":
             return httpx.Response(200, content=y_up_box(1000, 500, 800))
         assert req.headers["Authorization"] == f"Bearer {key}"
         if path == "/v3/files":
@@ -357,3 +357,36 @@ def test_at13b_resize_and_rotate(world: World) -> None:
     )
     assert world.tripo.calls == calls and _ledger(world) == ledger
     assert world.lib.verify() == []
+
+
+def test_tripo_key_command(tmp_path: Path, monkeypatch, capsys) -> None:
+    """키 입력 명령: 화면에 키를 보이지 않고 .env의 그 줄만 바꾸며, 글로벌 주소로 잔액만 확인."""
+    from interior3d.asset_gen import cli as asset_cli
+    from interior3d.cli import main
+    from interior3d.common.settings import get_settings
+
+    (tmp_path / ".env").write_text("WEBAPP_PASSWORD=x\nTRIPO_API_KEY=\n", encoding="utf-8-sig")
+    monkeypatch.setenv("INTERIOR3D_HOME", str(tmp_path))
+    monkeypatch.delenv("TRIPO_API_KEY", raising=False)
+    monkeypatch.setattr("getpass.getpass", lambda _: " tsk_secret \n")
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        data = {"balance": 500, "currency": "USD", "balance_amount": "5.00"}
+        return httpx.Response(200, json={"code": 0, "data": data})
+
+    def client(s):
+        return TripoClient(s, http=httpx.Client(transport=httpx.MockTransport(handler)))
+
+    monkeypatch.setattr(asset_cli, "TripoClient", client)
+    get_settings.cache_clear()
+    try:
+        assert main(["asset", "tripo-key"]) == 0
+    finally:
+        get_settings.cache_clear()
+    out = capsys.readouterr().out
+    assert "5.00 USD" in out and "tsk_secret" not in out
+    assert (tmp_path / ".env").read_text(encoding="utf-8") == "WEBAPP_PASSWORD=x\nTRIPO_API_KEY=tsk_secret\n"
+    assert [str(r.url) for r in seen] == ["https://openapi.tripo3d.ai/v3/account/balance"]
+    assert seen[0].headers["Authorization"] == "Bearer tsk_secret"

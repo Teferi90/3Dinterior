@@ -83,16 +83,16 @@ category_ko = { sofa = "소파", chair = "의자", table = "거실 테이블", d
 "러그" = "deco"
 
 [tripo]
-# 사진 → 3D 가구 (docs/modules/02-asset-generator.md). 요금 단위는 크레딧, 1크레딧 = 0.07위안 (2026-12 확인)
+# 사진 → 3D 가구 (docs/modules/02-asset-generator.md). 요금 단위는 크레딧, 1크레딧 = $0.01 (2026-12-31 확인)
 api_key_env = "TRIPO_API_KEY"
 max_retries_per_asset = 3
-base_url = "https://openapi.tripo3d.com/v3"
+base_url = "https://openapi.tripo3d.ai/v3"  # 글로벌 사이트. 중국 사이트(.com)와는 계정·키·잔액이 완전히 분리됨
 model = "v3.5-20261108"
 texture = true
 pbr = true
 texture_quality = "standard"
 geometry_quality = "detailed"
-usd_per_credit = 0.01        # 장부 환산용 (0.07위안 ≈ $0.01)
+usd_per_credit = 0.01        # 장부 환산용
 credits_base = 40            # 재질 포함 1회
 credits_detailed_geometry = 15
 credits_hd_texture = 10      # texture_quality = "detailed"일 때

@@ -294,6 +294,44 @@ interior3d library list
 
 그다음 5-3의 assemble 명령을 다시 실행합니다. 등록한 파일은 `3dinterior\data\library\` 에 쌓입니다.
 
+### 5-6. 사진으로 3D 가구 만들기 (선택, 가구 1개에 약 $0.55)
+
+준비물은 글로벌 사이트(https://developers.tripo3d.ai)에서 만든 Tripo 계정의 API 키와 충전한 잔액, 제품 사진입니다. 중국 사이트(.com)에서 만든 키는 쓸 수 없습니다.
+
+1. 필요한 프로그램을 더 설치합니다 (한 번만).
+
+   ```powershell
+   pip install -e ".[dev,gen]"
+   ```
+
+2. 키를 넣습니다. 아래 명령을 치고 **키를 붙여 넣은 뒤 Enter**를 누릅니다. 화면에는 키가 보이지 않는 것이 정상입니다. 키는 이 PC의 `.env` 파일에만 저장되고, 바로 이어서 잔액이 나오면 연결된 것입니다. 여기까지는 무료입니다.
+
+   ```powershell
+   interior3d asset tripo-key
+   ```
+
+3. 엑셀 양식을 만들어 제품 정보를 적습니다. 사진은 `사진\소파` 처럼 제품마다 폴더 하나에 넣고, 엑셀의 "사진폴더" 칸에 그 폴더 이름(소파)을 적습니다.
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$HOME\Documents\3d-test\사진\소파" | Out-Null
+   interior3d asset excel-template "$HOME\Documents\3d-test\등록.xlsx"
+   ```
+
+4. 접수하고 예상 비용을 봅니다 (무료).
+
+   ```powershell
+   interior3d asset intake-excel "$HOME\Documents\3d-test\등록.xlsx" --photos "$HOME\Documents\3d-test\사진" --commit
+   interior3d asset gen --all-pending --dry-run
+   ```
+
+5. 실제로 만듭니다. **이 명령부터 사진이 Tripo로 전송되고 비용이 듭니다.**
+
+   ```powershell
+   interior3d asset gen --all-pending
+   ```
+
+키를 채팅, 메일, 화면 캡처에 넣지 마세요. 새어 나갔다면 Tripo 화면에서 그 키를 지우고 새로 만들면 됩니다.
+
 ### 다른 시험 도면
 
 새 도면마다 **폴더를 새로** 만들고 5-1~5-4에서 폴더 이름과 파일 이름만 바꿉니다.

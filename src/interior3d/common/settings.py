@@ -44,7 +44,7 @@ def read_dotenv(path: Path) -> dict[str, str]:
     values: dict[str, str] = {}
     if not path.is_file():
         return values
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -157,6 +157,17 @@ def _read_toml(path: Path) -> dict[str, Any]:
             f"  고칠 방법: {_hint_for_line(bad)}\n"
             f"  올바른 예: blender_bin = 'C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe'"
         ) from e
+
+
+def write_dotenv(path: Path, name: str, value: str) -> None:
+    """`.env`에 `NAME=값` 한 줄을 넣거나 바꾼다. 다른 줄은 그대로 둔다."""
+    if not value or any(c.isspace() or c in "\"'#" for c in value):
+        raise ValueError("값이 비었거나 띄어쓰기·따옴표가 들어 있습니다")
+    lines = path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
+    keep = [x for x in lines if x.split("=", 1)[0].removeprefix("export ").strip() != name]
+    path.write_text("\n".join([*keep, f"{name}={value}"]) + "\n", encoding="utf-8")
+    if os.name == "posix":
+        path.chmod(0o600)
 
 
 def load_settings(
