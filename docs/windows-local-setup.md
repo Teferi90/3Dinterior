@@ -50,7 +50,7 @@
 
 ## 2. 코드 받기
 
-1~3주차 코드는 모두 `main`에 합쳐져 있습니다. `main` 하나만 받으면 됩니다.
+1~3주차 코드와 Windows 보완이 모두 `main` 브랜치에 있습니다. `main`만 받으면 됩니다.
 
 ### 방법 A. Git으로 받기 (권장, 나중에 새 코드 받기 쉬움)
 
@@ -69,7 +69,7 @@ cd $HOME\3dinterior
 git pull
 ```
 
-예전 브랜치(`claude/project-thread-...`)를 이미 받아 두었다면 한 번만 이렇게 `main`으로 바꿉니다. 3주차에 새 라이브러리가 추가되어 설치도 다시 합니다.
+예전에 `claude/project-thread-…` 브랜치를 받아 두었다면 한 번만 이렇게 `main`으로 바꿉니다. 3주차에 새 라이브러리가 추가되어 설치도 다시 합니다.
 
 ```powershell
 cd $HOME\3dinterior
