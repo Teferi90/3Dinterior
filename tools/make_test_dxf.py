@@ -94,8 +94,8 @@ class Viewport:
 
     def to_paper(self, m: Pt) -> Pt:
         """모형 좌표 → 종이 좌표 (해석기의 역변환과 짝)."""
-        d = rot(m, -self.twist)
-        c = rot(self.view_center, 0)
+        d = rot(m, self.twist)  # 모형 = DCS를 -twist 돌린 것 (해석기와 짝)
+        c = self.view_center
         return (self.center[0] + (d[0] - c[0]) * self.scale, self.center[1] + (d[1] - c[1]) * self.scale)
 
 
@@ -176,6 +176,8 @@ class Sheet:
         self.above_title = above_title
         self.viewports: list[Viewport] = []
         self.texts: list[tuple[Pt, str, float]] = []
+        #: 배치 공간에 직접 그리는 것 (입면선, 도배마감 색 선, 범례, 조명 기호표). layout을 받는 함수
+        self.draw: list[Callable[[Any], None]] = []
 
 
 class Builder:
@@ -195,6 +197,14 @@ class Builder:
 
     def layer(self, role: str) -> str:
         return self.names[role]
+
+    def ensure_layer(self, name: str, color: int | None = None) -> str:
+        """레이어가 없으면 만든다."""
+        if name not in self.doc.layers:
+            ly = self.doc.layers.add(name)
+            if color is not None:
+                ly.color = color
+        return name
 
     # ---- 벽
 
@@ -352,6 +362,24 @@ class Builder:
                     "rotation": round((angle + tf.angle) % 180, 3),
                 }
             )
+        elif o.kind == "sliding":
+            # 미닫이: 벽 두께 안의 평행한 문짝 선 2개 (열림 호 없음)
+            for start, end, k in ((o.a, o.b, 0.35), (o.b, o.a, 0.65)):
+                tip = (start[0] + (end[0] - start[0]) * 0.55, start[1] + (end[1] - start[1]) * 0.55)
+                off = (out[0] * t * k, out[1] * t * k)
+                self.msp.add_lwpolyline(
+                    tf.poly([(start[0] + off[0], start[1] + off[1]), (tip[0] + off[0], tip[1] + off[1])]),
+                    dxfattribs={"layer": self.layer("door")},
+                )
+            self.expected["openings"].append(
+                {
+                    "type": "door",
+                    "width": round(width, 3),
+                    "swing": "sliding",
+                    "center": [round(c, 3) for c in tf(center)],
+                    "rotation": round((angle + tf.angle) % 180, 3),
+                }
+            )
         elif o.kind == "window":
             for k in (0.3, 0.5, 0.7):  # 창틀·유리 선 3줄
                 off = (out[0] * t * k, out[1] * t * k)
@@ -460,6 +488,8 @@ class Builder:
                     v.frozen_layers = vp.frozen
             for p, text, h in sheet.texts:
                 layout.add_text(text, height=h, dxfattribs={"layer": self.layer("paper_text"), "insert": p})
+            for fn in sheet.draw:
+                fn(layout)
 
     def save(self, path: Path) -> None:
         self._write_sheets()
@@ -552,7 +582,9 @@ def case_c01(layer_names: dict[str, str] | None = None) -> Builder:
     return b
 
 
-def _c02_geometry(b: Builder, tf: Transform, hidden: bool = True) -> list[tuple[Pt, str]]:
+def _c02_geometry(
+    b: Builder, tf: Transform, hidden: bool = True, part_x: float = 3000
+) -> list[tuple[Pt, str]]:
     inner = [(0, 0), (6100, 0), (6100, 3000), (0, 3000)]
     b.walls_from_room(
         inner,
@@ -565,10 +597,10 @@ def _c02_geometry(b: Builder, tf: Transform, hidden: bool = True) -> list[tuple[
     )
     # 가벽 (목공, 두께 100): x=3000~3100, 문 1 (y 1000~1900, 왼쪽 방으로 열림)
     b.wall_strip(
-        (3000, 0),
-        (3000, 3000),
+        (part_x, 0),
+        (part_x, 3000),
         100,
-        [Opening((3000, 1000), (3000, 1900), "door", hinge_at_a=False, swing_side=1)],
+        [Opening((part_x, 1000), (part_x, 1900), "door", hinge_at_a=False, swing_side=1)],
         tf=tf,
         role="partition",
     )
@@ -576,12 +608,28 @@ def _c02_geometry(b: Builder, tf: Transform, hidden: bool = True) -> list[tuple[
         b.hidden_partition((4500, 600), (4500, 2400), 100, tf=tf)
     b.finish_rooms(
         [
-            ("회의실", [(0, 0), (3000, 0), (3000, 3000), (0, 3000)]),
-            ("사무실", [(3100, 0), (6100, 0), (6100, 3000), (3100, 3000)]),
+            ("회의실", [(0, 0), (part_x, 0), (part_x, 3000), (0, 3000)]),
+            ("사무실", [(part_x + 100, 0), (6100, 0), (6100, 3000), (part_x + 100, 3000)]),
         ],
         tf=tf,
     )
     return [((1500, 1500), "회의실"), ((4500, 1500), "사무실")]
+
+
+def case_c02_reparse(layer_names: dict[str, str] | None = None, part_x: float = 3000) -> Builder:
+    """AT-16 다시 해석용: c02 + 책장(FUR 선 + 이름·치수 문자). part_x로 가벽 위치를 옮긴 도면을 만든다."""
+    b = Builder(layer_names)
+    labels = _c02_geometry(b, Transform(), hidden=False, part_x=part_x)
+    fur = b.ensure_layer("FUR")
+    x0, y0, x1, y1 = 300, 2600, 1500, 2985
+    for a, c in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        b.msp.add_line(a, c, dxfattribs={"layer": fur})
+    b.model_text((300, 2300), "책장", 150)
+    b.model_text((300, 2100), "1200*385*2000", 120)
+    vp = _plan_sheet(b, (-1500, -1500, 7600, 4500))
+    for p, name in labels:
+        _room_label(b, vp, p, name, 9.0)
+    return b
 
 
 def case_c02(layer_names: dict[str, str] | None = None) -> Builder:
@@ -682,6 +730,476 @@ def case_c12(layer_names: dict[str, str] | None = None) -> Builder:
     return b
 
 
+# ---------------------------------------------------------------- 2주차 케이스 도구
+
+#: 입면 표시 → 보는 방향(도, 0 = +X). 뷰포트 회전(twist) = 90 - 방향 (보는 방향이 종이 위쪽)
+FACE_DIRS = {"A": 90.0, "B": 0.0, "C": 270.0, "D": 180.0}
+ELEV_LAYER = "입면선"
+
+
+def _box_room(
+    b: Builder, w: float, h: float, openings: Sequence[Opening] = (), name: str | None = "방", t: float = 150
+) -> list[Pt]:
+    inner = [(0, 0), (w, 0), (w, h), (0, h)]
+    b.walls_from_room(inner, t, openings)
+    return inner
+
+
+def _face_points(box4: tuple[float, float, float, float], face: str, t: float) -> tuple[Pt, Pt, Pt]:
+    """입면이 보는 벽면의 (왼쪽 끝, 오른쪽 끝, 벽 중심선 가운데 점). 실 안에서 그 벽을 바라본 기준."""
+    x0, y0, x1, y1 = box4
+    if face == "A":
+        return (x0, y1), (x1, y1), ((x0 + x1) / 2, y1 + t / 2)
+    if face == "B":
+        return (x1, y1), (x1, y0), (x1 + t / 2, (y0 + y1) / 2)
+    if face == "C":
+        return (x1, y0), (x0, y0), ((x0 + x1) / 2, y0 - t / 2)
+    return (x0, y0), (x0, y1), (x0 - t / 2, (y0 + y1) / 2)
+
+
+def _elevation_sheet(
+    b: Builder,
+    origin: Pt,
+    box4: tuple[float, float, float, float],
+    ceiling: float,
+    items: dict[str, list[tuple[Pt, Pt, float, float]]] | None = None,
+    faces: Sequence[str] = ("A", "B", "C", "D"),
+    title: str = "입면도",
+    above_title: str | None = None,
+    with_viewport: bool = True,
+    t: float = 150,
+) -> list[dict[str, Any]]:
+    """입면 시트: 입면마다 실 외곽 사각형(높이 = 천장고) + 문·창 사각형, 아래에 그 벽 방향으로 돌린 평면 뷰포트.
+
+    items[face] = [(평면 점 a, 평면 점 b, 아랫면, 윗면)] → 입면 안 세로 사각형.
+    """
+    b.ensure_layer(ELEV_LAYER)
+    b.ensure_layer("FUR")
+    sheet = b.add_sheet(Sheet(title, origin, above_title=above_title))
+    x0, y0, x1, y1 = box4
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    golden = []
+    for i, face in enumerate(faces):
+        direction = FACE_DIRS[face]
+        twist = (90.0 - direction) % 360.0
+        rotated = twist in (90.0, 270.0)
+        w = (y1 - y0 if rotated else x1 - x0) + 1200
+        h = (x1 - x0 if rotated else y1 - y0) + 1200
+        vc = rot((cx, cy), twist)
+        vp = Viewport(
+            center=(origin[0] + 3000 + i * 9500 + w / 2, origin[1] + 2500 + h / 2),
+            width=w,
+            height=h,
+            view_center=vc,
+            view_height=h,
+            twist=twist,
+        )
+        if with_viewport:
+            sheet.viewports.append(vp)
+        a, bb, mid = _face_points(box4, face, t)
+        ex0, ex1 = sorted((vp.to_paper(a)[0], vp.to_paper(bb)[0]))
+        base = vp.center[1] + h / 2 + 1500
+        rects = [((ex0, base), (ex1, base + ceiling))]
+        for pa, pb, bottom, top in (items or {}).get(face, []):
+            qa, qb = sorted((vp.to_paper(pa)[0], vp.to_paper(pb)[0]))
+            rects.append(((qa, base + bottom), (qb, base + top)))
+
+        def draw(
+            layout: Any, rects: list = rects, letter: str = face, ex0: float = ex0, base: float = base
+        ) -> None:
+            for (u0, v0), (u1, v1) in rects:
+                layout.add_lwpolyline(
+                    [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], close=True, dxfattribs={"layer": ELEV_LAYER}
+                )
+            layout.add_text(
+                letter, height=350, dxfattribs={"layer": "0", "insert": (ex0, base + ceiling + 300)}
+            )
+
+        sheet.draw.append(draw)
+        golden.append({"face": face, "view_direction": direction, "wall_point": [round(c, 3) for c in mid]})
+    return golden
+
+
+def _furniture_block(
+    b: Builder, name: str, w: float, d: float, circle_r: float = 0.0, back: bool = False
+) -> str:
+    """원점 = 가운데인 가구·조명 블록 (블록 안 도형은 0 레이어 → 참조 레이어를 따름)."""
+    if name in b.doc.blocks:
+        return name
+    blk = b.doc.blocks.new(name)
+    if circle_r > 0 and abs(2 * circle_r - max(w, d)) < 1:
+        blk.add_circle((0, 0), circle_r)
+        return name
+    blk.add_lwpolyline([(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)], close=True)
+    if circle_r > 0:
+        blk.add_circle((0, 0), circle_r)
+    if back:
+        blk.add_line((-w / 2, d / 2 - 60), (w / 2, d / 2 - 60))
+    return name
+
+
+def _rect(x0: float, y0: float, x1: float, y1: float) -> list[Pt]:
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def _center(r: Sequence[Pt]) -> list[float]:
+    xs, ys = [p[0] for p in r], [p[1] for p in r]
+    return [round((min(xs) + max(xs)) / 2, 3), round((min(ys) + max(ys)) / 2, 3)]
+
+
+# ---------------------------------------------------------------- 2주차 케이스
+
+
+def case_c04(layer_names: dict[str, str] | None = None) -> Builder:
+    """c01 + 입면 시트 1장 (벽 4면, 회전 뷰포트 0/90/180/270°, 천장 2,350, 창대 400, 문 높이 2,050)."""
+    b = case_c01(layer_names)
+    items = {
+        "A": [((2900, 3000), (1100, 3000), 400, 2100)],  # 창 (위쪽 벽)
+        "C": [((550, 0), (1450, 0), 0, 2050)],  # 문 (아래쪽 벽)
+    }
+    b.expected["elevations"] = _elevation_sheet(
+        b, (0, -40000), (0, 0, 4000, 3000), 2350, items, title="입면도 방"
+    )
+    b.expected["ceiling_height"] = 2350
+    b.expected["window"] = {"sill_height": 400, "head_height": 2100}
+    b.expected["door"] = {"sill_height": 0, "head_height": 2050}
+    return b
+
+
+def case_c05(layer_names: dict[str, str] | None = None) -> Builder:
+    """c02 + 입면 없음 + 평면도 시트의 `ch: 2440` 문자."""
+    b = case_c02(layer_names)
+    sheet = b.sheets[-1]
+    vp = sheet.viewports[0]
+    sheet.texts.append((vp.to_paper((3050, -1000)), "ch: 2440", 250))
+    b.expected["ceiling_height"] = 2440
+    b.expected["warnings"].append("PLAN-040")
+    return b
+
+
+def case_c06(layer_names: dict[str, str] | None = None) -> Builder:
+    """양개문 1 (호 2개), 미닫이 1 (호 없이 문짝 선만)."""
+    b = Builder(layer_names)
+    inner = _box_room(
+        b,
+        5000,
+        3000,
+        [
+            Opening((1000, 0), (2600, 0), "door", swing_side=1, double=True),
+            Opening((5000, 1000), (5000, 1900), "sliding"),
+        ],
+    )
+    b.finish_rooms([("방", inner)])
+    vp = _plan_sheet(b, (-1500, -1500, 6500, 4500))
+    _room_label(b, vp, (2500, 1500), "방")
+    b.expected["warnings"].append("PLAN-012")
+    return b
+
+
+def case_c07(layer_names: dict[str, str] | None = None) -> Builder:
+    """가구: 선으로 그린 책장 + `책장`·`2370*285*2000` 문자, 의자 블록 4, 문자 없는 상자 1, 4way 에어컨 1."""
+    b = Builder(layer_names)
+    inner = _box_room(b, 6000, 4000, [Opening((600, 0), (1500, 0), "door", swing_side=1)])
+    b.finish_rooms([("사무실", inner)])
+    fur, furb, ac = b.ensure_layer("FUR"), b.ensure_layer("Fur_B"), b.ensure_layer("ac")
+    # 책장: FUR 레이어 선 4개 + 선반 선 (대각선 없음 → 이동 가구)
+    x0, y0, x1, y1 = 1000, 3715, 3370, 4000
+    for a, c in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        b.msp.add_line(a, c, dxfattribs={"layer": fur})
+    for x in (1800, 2600):
+        b.msp.add_line((x, y0), (x, y1), dxfattribs={"layer": fur})
+    b.model_text((1000, 3400), "책장", 200)
+    b.model_text((1000, 3150), "2370*285*2000", 150)
+    chair = _furniture_block(b, "CHAIR-A1", 450, 450, back=True)
+    chairs = [((4000, 1500), 0), ((4800, 1500), 0), ((4000, 2600), 180), ((4800, 2600), 180)]
+    for p, r in chairs:
+        b.msp.add_blockref(chair, p, dxfattribs={"layer": furb, "rotation": r})
+    box_r = _rect(1000, 1000, 1800, 1600)
+    b.msp.add_lwpolyline(box_r, close=True, dxfattribs={"layer": furb})
+    acb = _furniture_block(b, "AC-4WAY", 950, 950, circle_r=300)
+    b.msp.add_blockref(acb, (3000, 2000), dxfattribs={"layer": ac})
+    vp = _plan_sheet(b, (-1500, -1500, 7500, 5500))
+    _room_label(b, vp, (5200, 3400), "사무실")
+    b.expected["furniture"] = {
+        "count": 7,
+        "bookshelf": {"label": "책장", "size": [2370, 285, 2000], "center": _center(_rect(x0, y0, x1, y1))},
+        "chairs": [list(p) for p, _ in chairs],
+        "box": {"center": _center(box_r), "size": [800, 600]},
+        "aircon": {"label": "에어컨 4way", "center": [3000, 2000], "mount": "ceiling"},
+    }
+    b.expected["warnings"].append("PLAN-052")
+    return b
+
+
+def case_c11(layer_names: dict[str, str] | None = None) -> Builder:
+    """짝 없는 벽 선, 벽 밖의 문 호, 이름 없는 실, 뷰포트 없는 입면 → PLAN-001, 010, 020, 042."""
+    b = Builder(layer_names)
+    inner = _box_room(b, 4000, 3000)
+    b.finish_rooms([(None, inner)])
+    b.msp.add_line((1000, 1500), (2500, 1500), dxfattribs={"layer": b.layer("wall")})
+    b.msp.add_arc((2000, 600), 800, 0, 90, dxfattribs={"layer": b.layer("door")})
+    b.msp.add_lwpolyline([(2000, 600), (2000, 1400)], dxfattribs={"layer": b.layer("door")})
+    _plan_sheet(b, (-1500, -1500, 5500, 4500))
+    _elevation_sheet(b, (0, -40000), (0, 0, 4000, 3000), 2400, faces=("A",), with_viewport=False)
+    b.expected["warnings"] = ["PLAN-001", "PLAN-010", "PLAN-020", "PLAN-042"]
+    return b
+
+
+def case_c13(layer_names: dict[str, str] | None = None) -> Builder:
+    """주방: FUR 외곽 + 한 줄 대각선 / X / 숨은선 외곽 / `신발장` 문자 + X / 기호 없는 외곽,
+    Fur_B 숨은선 침대 + `침대`, 가전 `*셰프컬렉션 w595*h1927*d590`."""
+    b = Builder(layer_names)
+    inner = _box_room(b, 5000, 4000, [Opening((600, 0), (1500, 0), "door", swing_side=1)])
+    b.finish_rooms([("주방", inner)])
+    fur, furb = b.ensure_layer("FUR"), b.ensure_layer("Fur_B")
+
+    def outline(r: list[Pt], layer: str, hidden: bool = False) -> None:
+        attrs = {"layer": layer, **({"linetype": "HIDDEN"} if hidden else {})}
+        b.msp.add_lwpolyline(r, close=True, dxfattribs=attrs)
+
+    def diag(r: list[Pt], cross: bool) -> None:
+        b.msp.add_line(r[0], r[2], dxfattribs={"layer": fur})
+        if cross:
+            b.msp.add_line(r[1], r[3], dxfattribs={"layer": fur})
+
+    b1, b2, b3, b4 = (
+        _rect(100, 3300, 1000, 3900),
+        _rect(1200, 3300, 3000, 3900),
+        _rect(3200, 3500, 4900, 3900),
+        _rect(4300, 100, 4900, 1000),
+    )
+    outline(b1, fur)
+    diag(b1, False)
+    outline(b2, fur)
+    diag(b2, True)
+    outline(b3, fur, hidden=True)
+    outline(b4, fur)
+    diag(b4, True)
+    b.model_text((3900, 600), "신발장", 150)
+    plain = _rect(3200, 2000, 4900, 2800)
+    outline(plain, fur)
+    bed = _rect(300, 600, 1800, 2600)
+    outline(bed, furb, hidden=True)
+    b.model_text((900, 1500), "침대", 200)
+    fridge = _rect(2200, 1500, 2795, 2090)
+    outline(fridge, furb)
+    b.model_text((2250, 1350), "*셰프컬렉션 w595*h1927*d590", 100)
+    vp = _plan_sheet(b, (-1500, -1500, 6500, 5500))
+    _room_label(b, vp, (2500, 2900), "주방")
+    b.expected["builtins"] = [
+        {"center": _center(b1), "kind": "tall_cabinet", "symbol": "single_diagonal", "bottom": 0},
+        {"center": _center(b2), "kind": "base_cabinet", "symbol": "cross", "bottom": 0},
+        {"center": _center(b3), "kind": "wall_cabinet", "symbol": "hidden_outline", "bottom": 1450},
+        {"center": _center(b4), "kind": "tall_cabinet", "symbol": "cross", "bottom": 0, "label": "신발장"},
+    ]
+    b.expected["furniture"] = {
+        "plain": {"center": _center(plain)},
+        "bed": {"center": _center(bed), "label": "침대"},
+        "fridge": {"center": _center(fridge), "label": "셰프컬렉션", "size": [595, 590, 1927]},
+    }
+    return b
+
+
+def _three_rooms(b: Builder, names: Sequence[str]) -> list[tuple[Pt, str]]:
+    """가로로 늘어선 실 3개 (바깥 벽 150, 가벽 100)."""
+    inner = [(0, 0), (9200, 0), (9200, 3000), (0, 3000)]
+    b.walls_from_room(inner, 150, [Opening((600, 0), (1500, 0), "door", swing_side=1)])
+    b.wall_strip((3000, 0), (3000, 3000), 100, role="partition")
+    b.wall_strip((6100, 0), (6100, 3000), 100, role="partition")
+    rooms = [_rect(0, 0, 3000, 3000), _rect(3100, 0, 6100, 3000), _rect(6200, 0, 9200, 3000)]
+    b.finish_rooms(list(zip(names, rooms, strict=True)))
+    return [((1500, 1500), names[0]), ((4600, 1500), names[1]), ((7700, 1500), names[2])]
+
+
+def case_c14(layer_names: dict[str, str] | None = None) -> Builder:
+    """실 3개: 300×600 줄눈 전체 / 일부(600×600) / 없음. tile은 패턴도 시트에서만 켬."""
+    b = Builder(layer_names)
+    labels = _three_rooms(b, ("화장실", "주방", "방"))
+    tile = b.ensure_layer("tile")
+
+    def grid(x0: float, y0: float, x1: float, y1: float, sx: float, sy: float) -> None:
+        x = x0
+        while x <= x1 + 1e-6:
+            b.msp.add_line((x, y0), (x, y1), dxfattribs={"layer": tile})
+            x += sx
+        y = y0
+        while y <= y1 + 1e-6:
+            b.msp.add_line((x0, y), (x1, y), dxfattribs={"layer": tile})
+            y += sy
+
+    grid(0, 0, 3000, 3000, 300, 600)
+    grid(3100, 0, 4300, 1800, 600, 600)
+    box4 = (-1500, -1500, 10700, 4500)
+    vp = _plan_sheet(b, box4)
+    for p, name in labels:
+        _room_label(b, vp, p, name)
+    pattern = b.add_sheet(Sheet("평면도", (0, -40000), above_title="패턴도"))
+    pattern.viewports.append(
+        Viewport(
+            center=(21000, -40000 + 15500),
+            width=vp.width,
+            height=vp.height,
+            view_center=vp.view_center,
+            view_height=vp.view_height,
+            frozen=["ac", "c-door", "c라인", "전기", "조명"],
+        )
+    )
+    b.expected["floor"] = [
+        {"name": "화장실", "label": "타일", "tile_mm": [300, 600]},
+        {"name": "주방", "label": "부분 타일", "tile_mm": [600, 600]},
+        {"name": "방", "label": None},
+    ]
+    b.expected["warnings"].append("PLAN-070")
+    return b
+
+
+#: 도배마감 범례 (ACI 색 번호, 제품 문자)
+WALLPAPER_LEGEND = [
+    (30, "LG 8197-01", "#FF7F00"),
+    (3, "개나리 99128-5", "#00FF00"),
+    (5, "현대 7045-5", "#0000FF"),
+]
+
+
+def case_c15(layer_names: dict[str, str] | None = None) -> Builder:
+    """도배마감 시트: 범례 3색, `82` 색 선 4개, `AREA-HAT` 색 채움 1개, 범례에 없는 색 선 1개."""
+    b = Builder(layer_names)
+    labels = _c02_geometry(b, Transform(), hidden=False)
+    box4 = (-1500, -1500, 7600, 4500)
+    vp = _plan_sheet(b, box4)
+    for p, name in labels:
+        _room_label(b, vp, p, name)
+    marks = b.ensure_layer("82")
+    b.ensure_layer("AREA-HAT")
+    sheet = b.add_sheet(Sheet("평면도", (0, -40000), above_title="도배마감"))
+    wvp = Viewport(
+        center=(21000, -40000 + 15500),
+        width=vp.width,
+        height=vp.height,
+        view_center=vp.view_center,
+        view_height=vp.view_height,
+        frozen=["Fur_B", "ac", "c-door", "tile", "전기", "조명"],
+    )
+    sheet.viewports.append(wvp)
+    lines = [  # (모형 시작, 모형 끝, ACI, 기대 벽 점, 실 이름)
+        ((300, 2900), (2700, 2900), 30, (1500, 3075), "회의실"),
+        ((100, 300), (100, 2700), 3, (-75, 1500), "회의실"),
+        ((1600, 100), (2700, 100), 5, (2000, -75), "회의실"),
+        ((3400, 100), (5800, 100), 30, (4600, -75), "사무실"),
+    ]
+    stray = ((3400, 2900), (3800, 2900), 6)
+    fill_model = _rect(3300, 300, 5900, 2700)
+
+    def draw(layout: Any) -> None:
+        for a, c, aci, _, _ in lines:
+            layout.add_lwpolyline(
+                [wvp.to_paper(a), wvp.to_paper(c)],
+                dxfattribs={"layer": marks, "color": aci, "const_width": 60},
+            )
+        layout.add_lwpolyline(
+            [wvp.to_paper(stray[0]), wvp.to_paper(stray[1])],
+            dxfattribs={"layer": marks, "color": stray[2], "const_width": 60},
+        )
+        hatch = layout.add_hatch(color=3, dxfattribs={"layer": "AREA-HAT"})
+        hatch.paths.add_polyline_path([wvp.to_paper(p) for p in fill_model], is_closed=True)
+        for i, (aci, text, _) in enumerate(WALLPAPER_LEGEND):
+            y = -40000 + 24000 - i * 1200
+            layout.add_lwpolyline(
+                [(34000, y), (34800, y)], dxfattribs={"layer": marks, "color": aci, "const_width": 60}
+            )
+            layout.add_text(text, height=250, dxfattribs={"layer": "0", "insert": (35100, y - 100)})
+
+    sheet.draw.append(draw)
+    legend = {aci: (text, hx) for aci, text, hx in WALLPAPER_LEGEND}
+    b.expected["wall_notes"] = [
+        {"wall_point": list(pt), "room": room, "label": legend[aci][0], "color_hex": legend[aci][1]}
+        for _, _, aci, pt, room in lines
+    ]
+    b.expected["fill"] = {"room": "사무실", "label": legend[3][0]}
+    b.expected["warnings"].append("PLAN-072")
+    return b
+
+
+def case_c16(layer_names: dict[str, str] | None = None) -> Builder:
+    """`천장 h240`, `c-door` 외곽 + `+150` / 숫자 없는 외곽, 조명 블록 원형 124 ×4·사각 927 ×1, 기호표 L1~L2."""
+    b = Builder(layer_names)
+    inner = _box_room(b, 5000, 4000, [Opening((600, 0), (1500, 0), "door", swing_side=1)])
+    b.finish_rooms([("거실", inner)])
+    cdoor, light = b.ensure_layer("c-door"), b.ensure_layer("조명")
+    sched = b.ensure_layer("전기-조명")
+    zone = _rect(1500, 1250, 3500, 2750)
+    b.msp.add_lwpolyline(zone, close=True, dxfattribs={"layer": cdoor})
+    b.msp.add_text("+150", height=150, dxfattribs={"layer": cdoor, "insert": (2400, 2000)})
+    b.msp.add_lwpolyline(_rect(300, 3300, 1200, 3800), close=True, dxfattribs={"layer": cdoor})
+    dl = _furniture_block(b, "DL124", 124, 124, circle_r=62)
+    sq = _furniture_block(b, "SQ927", 927, 927)
+    downs = [(700, 700), (4300, 700), (700, 3500), (4300, 3300)]
+    for p in downs:
+        b.msp.add_blockref(dl, p, dxfattribs={"layer": light})
+    b.msp.add_blockref(sq, (2500, 2000), dxfattribs={"layer": light})
+    box4 = (-1500, -1500, 6500, 5500)
+    vp = _plan_sheet(b, box4)
+    _room_label(b, vp, (2500, 3000), "거실")
+    ceil = b.add_sheet(Sheet("천장도", (0, -40000)))
+    cvp = Viewport(
+        center=(21000, -40000 + 15500),
+        width=vp.width,
+        height=vp.height,
+        view_center=vp.view_center,
+        view_height=vp.view_height,
+        frozen=["F-DOOR", "f 라인", "tile"],
+    )
+    ceil.viewports.append(cvp)
+    ceil.texts.append((cvp.to_paper((2500, 500)), "천장 h240", 200))
+
+    def table(layout: Any) -> None:
+        x, y = 30000, -40000 + 26000
+        rows = [
+            ("L1", "round", "LED 다운라이트 3인치", "3000K", "10W"),
+            ("L2", "square", "LED 방등", "4000K", "50W"),
+        ]
+        for i, (code, shape, name, k, w) in enumerate(rows):
+            yy = y - i * 1500
+            layout.add_text(code, height=250, dxfattribs={"layer": sched, "insert": (x, yy - 125)})
+            if shape == "round":
+                layout.add_circle((x + 1500, yy), 150, dxfattribs={"layer": sched})
+            else:
+                layout.add_lwpolyline(
+                    _rect(x + 1300, yy - 200, x + 1700, yy + 200), close=True, dxfattribs={"layer": sched}
+                )
+            for dx, text in ((2500, name), (7000, k), (8500, w)):
+                layout.add_text(text, height=200, dxfattribs={"layer": sched, "insert": (x + dx, yy - 100)})
+
+    ceil.draw.append(table)
+    b.expected["ceiling_height"] = 2400
+    b.expected["zones"] = [{"height": 2550, "center": _center(zone)}]
+    b.expected["lights"] = [
+        *(
+            {"center": list(p), "kind": "downlight", "schedule_code": "L1", "color_temp_k": 3000, "z": 2400}
+            for p in downs
+        ),
+        {
+            "center": [2500, 2000],
+            "kind": "ceiling_light",
+            "schedule_code": "L2",
+            "color_temp_k": 4000,
+            "z": 2550,
+        },
+    ]
+    return b
+
+
+def case_c17(layer_names: dict[str, str] | None = None) -> Builder:
+    """평면도 시트에 실 이름 없음, 입면 시트 2장 (도면틀 위 구분 이름 `거실`, `주방`)."""
+    b = Builder(layer_names)
+    _c02_geometry(b, Transform(), hidden=False)
+    _plan_sheet(b, (-1500, -1500, 7600, 4500))
+    _elevation_sheet(b, (0, -40000), (0, 0, 3000, 3000), 2400, faces=("A", "C"), above_title="거실")
+    _elevation_sheet(b, (50000, -40000), (3100, 0, 6100, 3000), 2400, faces=("A", "C"), above_title="주방")
+    b.expected["names"] = [{"inside": [1500, 1500], "name": "거실"}, {"inside": [4600, 1500], "name": "주방"}]
+    return b
+
+
 CASES: dict[str, Callable[..., Builder]] = {
     "c01_box_room": case_c01,
     "c02_two_rooms": case_c02,
@@ -690,6 +1208,16 @@ CASES: dict[str, Callable[..., Builder]] = {
     "c09_no_sheet": case_c09,
     "c10_rotated": case_c10,
     "c12_noise": case_c12,
+    "c04_with_elevation": case_c04,
+    "c05_ch_text": case_c05,
+    "c06_doors": case_c06,
+    "c07_furniture": case_c07,
+    "c11_errors": case_c11,
+    "c13_builtins": case_c13,
+    "c14_floor_pattern": case_c14,
+    "c15_wallpaper": case_c15,
+    "c16_ceiling_lights": case_c16,
+    "c17_names_from_elevation": case_c17,
 }
 
 

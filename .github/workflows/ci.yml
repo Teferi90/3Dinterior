@@ -24,3 +24,18 @@ jobs:
           ruff format --check .
       - name: Unit tests (Blender·live 제외)
         run: python -m pytest
+
+  blender:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install (PyPI bpy = Blender 5.2 LTS)
+        run: |
+          sudo apt-get update && sudo apt-get install -y libegl1 libgl1-mesa-dri
+          pip install "bpy>=5.2,<5.3" -e .
+      - name: Blender tests
+        run: python tests/blender/run_tests.py

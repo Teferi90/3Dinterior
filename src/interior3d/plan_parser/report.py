@@ -43,6 +43,31 @@ def _svg(scene: dict[str, Any], box: tuple[float, float, float, float], width: i
         fill = "#222" if wl["kind"] == "wall" else "#555"
         parts.append(f'<polygon points="{pts(wl["outline"])}" fill="{fill}" stroke="#000" stroke-width="4"/>')
     fs = max(w, h) / 60
+    for r in scene["rooms"]:
+        for z in r.get("ceiling_zones", []):
+            parts.append(
+                f'<polygon points="{pts(z["outline"])}" fill="none" stroke="#8e24aa" '
+                f'stroke-width="{fs / 8:.0f}" stroke-dasharray="{fs / 3:.0f}"/>'
+            )
+    for b in scene.get("builtins", []):
+        parts.append(
+            f'<polygon points="{pts(b["outline"])}" fill="#d7ccc8" stroke="#6d4c41" stroke-width="{fs / 8:.0f}"/>'
+        )
+    for f in scene.get("furniture", []):
+        parts.append(
+            f'<polygon points="{pts(_rect(f))}" fill="#c8e6c9" stroke="#2e7d32" stroke-width="{fs / 8:.0f}"/>'
+        )
+        if f.get("label"):
+            cx, cy = f["position"][0] - x0, y1 - f["position"][1]
+            parts.append(
+                f'<text x="{cx:.1f}" y="{cy:.1f}" font-size="{fs * 0.6:.0f}" fill="#2e7d32" text-anchor="middle">'
+                f"{html.escape(f['label'])}</text>"
+            )
+    for lt in scene.get("lights", []):
+        cx, cy = lt["position"][0] - x0, y1 - lt["position"][1]
+        parts.append(
+            f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{fs / 4:.0f}" fill="#fbc02d" stroke="#f57f17"/>'
+        )
     for o in scene["openings"]:
         cx, cy = o["center"][0] - x0, y1 - o["center"][1]
         color = "#1565c0" if o["type"] == "door" else "#4fc3f7"
@@ -78,6 +103,17 @@ def _svg(scene: dict[str, Any], box: tuple[float, float, float, float], width: i
     return "".join(parts)
 
 
+def _rect(f: dict[str, Any]) -> list[list[float]]:
+    """가구 위치·크기·회전 → 평면 네 꼭짓점."""
+    (cx, cy), (sw, sd) = f["position"][:2], f["size"][:2]
+    a = math.radians(f.get("rotation", 0))
+    c, s = math.cos(a), math.sin(a)
+    return [
+        [cx + dx * c - dy * s, cy + dx * s + dy * c]
+        for dx, dy in ((-sw / 2, -sd / 2), (sw / 2, -sd / 2), (sw / 2, sd / 2), (-sw / 2, sd / 2))
+    ]
+
+
 def _area(poly: list[list[float]]) -> float:
     return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(poly, poly[1:] + poly[:1], strict=True)) / 2)
 
@@ -102,9 +138,24 @@ def write_report(result: ParseResult, out: Path) -> Path:
         f"<td>{len(sh.viewports)}</td><td>{html.escape(', '.join(sorted({f for v in sh.viewports for f in v.frozen})))}</td></tr>"
         for sh in result.sheets
     )
+    rooms = "".join(
+        f"<tr><td>{r['id']}</td><td>{html.escape(r['name'])}</td><td>{_area(r['outline']) / 1e6:.2f}</td>"
+        f"<td>{r['ceiling_height']:.0f} ({r['ceiling_source']})</td>"
+        f"<td>{len(r.get('ceiling_zones', []))}</td><td>{html.escape(r['finishes']['floor'])}</td></tr>"
+        for r in s["rooms"]
+    )
+    room_names = {r["id"]: r["name"] for r in s["rooms"]}
+    elevs = "".join(
+        f"<tr><td>{e['id']}</td><td>{html.escape(e.get('sheet') or '')}</td><td>{html.escape(e.get('face') or '')}</td>"
+        f"<td>{html.escape(room_names.get(e.get('room_id'), '-'))}</td><td>{'예' if e.get('matched') else '아니오'}</td>"
+        f"<td>{', '.join(e.get('wall_ids', []))}</td><td>{e.get('floor_to_ceiling') or '-'}</td></tr>"
+        for e in s.get("elevations", [])
+    )
     counts = (
         f"벽 {len(s['walls'])} · 문 {sum(o['type'] == 'door' for o in s['openings'])} · "
-        f"창 {sum(o['type'] == 'window' for o in s['openings'])} · 실 {len(s['rooms'])} · 시점 초안 {len(s['cameras'])}"
+        f"창 {sum(o['type'] == 'window' for o in s['openings'])} · 실 {len(s['rooms'])} · 시점 초안 {len(s['cameras'])} · "
+        f"가구 {len(s.get('furniture', []))} · 붙박이 {len(s.get('builtins', []))} · 조명 {len(s.get('lights', []))} · "
+        f"입면 {len(s.get('elevations', []))}"
     )
     doc = f"""<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><title>도면 해석 보고서 - {html.escape(s["project"]["name"])}</title>
@@ -118,10 +169,16 @@ tr.error td{{background:#ffebee}} tr.warn td{{background:#fff8e1}} .legend span{
 {html.escape(s["source"]["parsed_at"])}</p>
 <p><b>최종 평면:</b> {html.escape(result.choice.reason_ko)} · {counts}</p>
 <p class="legend"><span>■ 벽(검정)·가벽(회색)</span><span style="color:#1565c0">━ 문</span>
-<span style="color:#4fc3f7">━ 창</span><span style="color:#e65100">● 시점 초안</span></p>
+<span style="color:#4fc3f7">━ 창</span><span style="color:#e65100">● 시점 초안</span>
+<span style="color:#2e7d32">□ 가구</span><span style="color:#6d4c41">■ 붙박이</span>
+<span style="color:#f57f17">● 조명</span><span style="color:#8e24aa">┅ 우물천장</span></p>
 {_svg(s, box)}
 <h2>경고 {len(s["warnings"])}건</h2>
 <table><tr><th>코드</th><th>수준</th><th>내용</th><th>위치</th></tr>{rows}</table>
+<h2>실 {len(s["rooms"])}개</h2>
+<table><tr><th>id</th><th>이름</th><th>면적(㎡)</th><th>천장고 mm (출처)</th><th>우물천장</th><th>바닥</th></tr>{rooms}</table>
+<h2>입면도 {len(s.get("elevations", []))}장</h2>
+<table><tr><th>id</th><th>시트</th><th>면</th><th>실</th><th>뷰포트 짝</th><th>벽</th><th>바닥~천장 mm</th></tr>{elevs}</table>
 <h2>평면 후보 {len(result.choice.candidates)}개</h2>
 <p>다른 평면을 쓰려면 후보 번호로 다시 해석합니다 (<code>--plan-candidate 번호</code>).</p>
 <table><tr><th>번호</th><th>크기</th><th>왼쪽 아래</th><th>벽 선 수</th></tr>{cands}</table>

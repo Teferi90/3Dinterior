@@ -1,0 +1,35 @@
+# 장면 조립기 프리셋 (docs/modules/04-scene-assembler.md FR-15c, FR-19)
+# 값은 여기서만 바꾼다. 코드에 박지 않는다.
+
+[geometry]
+door_frame_mm = 40            # 문틀 너비 (정면에서 보이는 폭)
+door_leaf_thickness_mm = 40
+window_frame_mm = 50
+window_frame_depth_mm = 100
+glass_thickness_mm = 10
+cutter_extra_mm = 20          # 벽 구멍 상자 깊이 = 벽 두께 + 이 값 (FR-6)
+wall_face_probe_mm = 60       # 벽 면이 어느 실을 보는지 찾을 때 면에서 떨어진 거리
+default_wall_thickness_mm = 200
+countertop_mm = 20
+countertop_overhang_mm = 20
+plinth_height_mm = 100
+plinth_inset_mm = 50
+door_gap_mm = 3
+
+[lights]                       # 종류별 밝기 (W, Blender 단위). 장면 명세의 와트는 쓰지 않음
+downlight = 8
+ceiling_light = 40
+pendant = 25
+line_light = 20
+pendant_drop_mm = 600
+room_default = 60              # 장면 명세에 조명이 없을 때 실마다 천장 면광원
+
+[preview]                      # 라이브러리 연결 전 미리보기 색 (마감재 코드 머리글자 → 색)
+core = "#9E9E9E"               # 벽 속·바깥 면
+glass = "#BFE3F2"
+frame = "#5D5D5D"
+door_leaf = "#E8E2D6"
+furniture = "#B0B0B0"
+builtin = "#EFEFEF"
+fallback = "#DDDDDD"
+by_prefix = { FL = "#B08A5B", TL = "#D9D6CF", PT = "#F4F4F2", WL = "#E3DCCF", FM = "#F0F0F0", WP = "#ECE6DA" }
