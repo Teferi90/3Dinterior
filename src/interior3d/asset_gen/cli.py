@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -10,7 +11,8 @@ from pathlib import Path
 from interior3d.asset_gen import excel
 from interior3d.asset_gen.generator import AssetGenerator, GenerationError, GenResult
 from interior3d.asset_gen.intake import IntakeRejected, list_photos
-from interior3d.common.settings import get_settings
+from interior3d.asset_gen.tripo_client import TripoClient, TripoError
+from interior3d.common.settings import get_settings, write_dotenv
 from interior3d.library import LibraryError
 
 
@@ -81,6 +83,21 @@ def _generate(a: argparse.Namespace) -> int:
     return _report(g.generate(ids))
 
 
+def _tripo_check(a: argparse.Namespace) -> int:
+    get_settings.cache_clear()
+    amount, currency = TripoClient(get_settings()).balance()
+    print(f"Tripo에 연결됐습니다. 잔액 {amount:.2f} {currency} (확인은 무료)")
+    return 0
+
+
+def _tripo_key(a: argparse.Namespace) -> int:
+    s = get_settings()
+    value = getpass.getpass("Tripo API 키를 붙여 넣고 Enter (화면에는 보이지 않습니다): ").strip()
+    write_dotenv(s.home / ".env", s["tripo"]["api_key_env"], value)
+    print(f"키를 이 PC의 {s.home / '.env'} 에만 저장했습니다. 이 파일은 Git에 올라가지 않습니다.")
+    return _tripo_check(a)
+
+
 def _regen(a: argparse.Namespace) -> int:
     return _report([_gen().regenerate(a.code, a.reason)])
 
@@ -129,6 +146,8 @@ def _guard(func: Callable[[argparse.Namespace], int]) -> Callable[[argparse.Name
                 print(f"[{p.code}] {p.message_ko}")
         except GenerationError as e:
             print(f"[{e.notice.code}] {e.notice.message_ko}")
+        except TripoError as e:
+            print(e.message_ko)
         except LibraryError as e:
             print(e.message_ko)
         except KeyError as e:
@@ -155,6 +174,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     sp.add_argument("excel")
     sp.add_argument("--photos", required=True, help="제품별 사진 폴더가 모여 있는 폴더")
     sp.add_argument("--commit", action="store_true", help="정상인 줄을 접수")
+    add("tripo-key", _tripo_key, "Tripo API 키를 이 PC에 저장하고 확인 (비용 없음)")
+    add("tripo-check", _tripo_check, "Tripo 연결과 잔액 확인 (비용 없음)")
     sp = add("gen", _generate, "접수한 에셋 만들기 (가구는 Tripo 비용이 듦)")
     sp.add_argument("--intake", nargs="+", metavar="ID")
     sp.add_argument("--all-pending", action="store_true")

@@ -84,7 +84,7 @@ intake.json                    # 아래 형식
 - FR-1 사진 검사: 긴 변 1,000px 미만이면 `ASSET-001` 경고(진행은 함). 접수 검사(FR-A1)를 통과하지 못한 접수는 생성하지 않음 (`ASSET-002`)
 - FR-2 배경 제거(rembg, CPU)를 하고 결과를 `source/nobg_*.png`로 보관
 - FR-3 사진 방향은 `intake.json`의 `view`를 따른다. front + (left/back/right 중 1장 이상)이면 다중 사진 모드(`multiview_to_model`), 아니면 단일 사진 모드(`image_to_model`). `45` 사진은 다중 모드에 쓰지 않고 검수 화면 비교용으로만 보관
-- FR-4 Tripo 호출은 `asset_gen/tripo_client.py`의 `TripoClient` 하나로만. 기능: 이미지 업로드, 작업 생성, 상태 확인(폴링 간격 3초부터 최대 15초까지 늘림, 전체 10분 제한), 결과 다운로드. 요청 형식은 개발 시점의 공식 문서(developers.tripo3d.com)를 확인하고, 확인한 문서 URL과 날짜를 코드 주석에 남긴다
+- FR-4 Tripo 호출은 `asset_gen/tripo_client.py`의 `TripoClient` 하나로만. 기능: 이미지 업로드, 작업 생성, 상태 확인(폴링 간격 3초부터 최대 15초까지 늘림, 전체 10분 제한), 결과 다운로드. 요청 형식은 개발 시점의 공식 문서(글로벌 사이트 developers.tripo3d.ai)를 확인하고, 확인한 문서 URL과 날짜를 코드 주석에 남긴다
 - FR-5 모델 버전·옵션(텍스처 포함, 고품질 형태 등)은 설정값. 기본값은 PoC 명세의 "재질 포함 + 고품질 형태"
 - FR-6 호출 전 `cost_guard.reserve("tripo", 예상비용)`, 끝나면 실제 비용으로 `commit`. 실패한 작업은 과금 0으로 기록. 한도 초과면 호출하지 않고 `ASSET-010`
 - FR-7 결과 GLB 정리: glTF(Y 위) → Z 위로 변환, 바닥면 중심을 원점으로, 정면이 -Y를 향하게. 정면 판단이 불확실하면 그대로 두고 검수 화면에서 90도 단위 회전 보정을 받을 수 있게 `rotate_asset(code, degrees)` 제공
@@ -166,8 +166,11 @@ interior3d asset excel-template 목록.xlsx                          # 엑셀 �
 interior3d asset intake-excel 목록.xlsx --photos 사진폴더           # 검사만. --commit을 붙이면 정상인 줄을 접수
 interior3d asset finish 샘플.jpg --category tile --name "포세린 타일" --tile 600x600 --gloss matte   # 무료
 interior3d asset paint --name "웜 화이트" --hex "#F2EFE9"                                          # 무료
-interior3d asset gen                     # 접수한 가구 만들기 (Tripo 비용이 듦)
-interior3d asset regen SOFA-A01          # 다시 만들기 (비용이 듦)
+interior3d asset tripo-key               # Tripo 키를 이 PC에 저장하고 잔액 확인 (무료)
+interior3d asset tripo-check             # 키와 잔액 확인 (무료)
+interior3d asset gen --all-pending --dry-run   # 호출 없이 예상 비용만
+interior3d asset gen --all-pending       # 접수한 가구 만들기 (Tripo 비용이 듦)
+interior3d asset regen SOFA-A01 --reason "등받이가 다름"   # 다시 만들기 (비용이 듦)
 interior3d asset rotate | resize | color # 정면, 치수, 색 고치기 (무료)
 ```
 
@@ -177,7 +180,7 @@ interior3d asset rotate | resize | color # 정면, 치수, 색 고치기 (무료
 
 - `src/interior3d/asset_gen/`: 접수 검사, 엑셀 양식·일괄 접수, AI 자동 채우기(기본 꺼짐), 배경 제거, Tripo v3 클라이언트, 치수 맞춤, 경량 모델, 썸네일, 마감재 이미지
 - 통과: AT-A1~A5, AT-1~13, AT-13b (`tests/unit/asset_gen`, 가짜 Tripo와 가짜 Claude). **AT-14(실제 생성)는 실행하지 않음**: Tripo 계정과 사람 허락이 필요
-- Tripo 규격은 2026-12-30 공식 문서 기준: 가구 1건 약 55크레딧(약 $0.55), 실패한 작업은 과금 없음, 결과 주소는 7일 동안 유효
+- Tripo는 글로벌 사이트(developers.tripo3d.ai)를 쓴다. 중국 사이트(.com)와는 계정·키·잔액이 분리되어 있다. 규격은 2026-12-31 공식 문서 기준: 가구 1건 약 55크레딧(약 $0.55), 실패한 작업은 과금 없음, 결과 주소는 7일 동안 유효
 - 첫 실제 생성 때 확인할 것: 결과 모델의 정면 방향. 공식 문서에 좌표계 설명이 없어 설정 `[tripo] front_axis`로 두었다. 틀리면 이 값만 고친다
 - 결과가 시간 초과이거나 치수 맞춤에 실패한 시도는 과금됐을 수 있어 예상 비용을 장부에 적는다
 - 색상 변형: 기본 색은 사진 색 그대로 쓰고, 나머지 색만 재질 색을 바꾼다
