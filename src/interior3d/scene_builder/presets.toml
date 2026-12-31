@@ -33,3 +33,14 @@ furniture = "#B0B0B0"
 builtin = "#EFEFEF"
 fallback = "#DDDDDD"
 by_prefix = { FL = "#B08A5B", TL = "#D9D6CF", PT = "#F4F4F2", WL = "#E3DCCF", FM = "#F0F0F0", WP = "#ECE6DA" }
+
+[gloss]                        # 광택 → 거칠기 (페인트, 그리고 거칠기 이미지가 없는 마감재)
+glossy = 0.1
+satin = 0.4
+matte = 0.8
+
+[collision]                    # 가구 겹침 경고 (SCENE-020)
+tolerance_mm = 50
+# 의자는 테이블 밑에 들어가는 것이 정상이므로 이 둘 사이의 겹침은 경고하지 않는다
+seat = { categories = ["chair"], words = ["의자", "체어", "스툴"] }
+table = { categories = ["table", "dining_table"], words = ["테이블", "식탁", "책상", "데스크"] }

@@ -6,6 +6,8 @@ Blender 안에서만 돈다. 계획 층(`scene_builder/plan.py`)이 mm→m 변�
 from __future__ import annotations
 
 import math
+import os
+import re
 from typing import Any
 
 import bpy
@@ -60,10 +62,197 @@ def _materials(specs: dict[str, dict[str, Any]]) -> dict[str, bpy.types.Material
             bsdf.inputs["Roughness"].default_value = sp.get("roughness", 0.5)
             if sp.get("transparent"):
                 bsdf.inputs["Alpha"].default_value = alpha
+            if sp.get("textures"):
+                _add_textures(mat, bsdf, sp["textures"])
         mat["finish_code"] = key
         mat["kind"] = sp.get("kind", "")
         out[key] = mat
     return out
+
+
+def _add_textures(mat: bpy.types.Material, bsdf: bpy.types.Node, files: dict[str, str]) -> None:
+    """마감재 이미지를 Principled BSDF에 연결한다 (FR-16). 무늬 크기는 UV에 들어 있다 (`_tile_uv`)."""
+    tree = mat.node_tree
+    for i, (role, path) in enumerate(sorted(files.items())):
+        node = tree.nodes.new("ShaderNodeTexImage")
+        node.name = node.label = role
+        node.location = (-700, 300 - 300 * i)
+        node.image = bpy.data.images.load(path, check_existing=True)
+        if role == "basecolor":
+            tree.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
+            tree.nodes.active = node  # Workbench 미리보기는 활성 이미지 노드를 그린다
+            continue
+        node.image.colorspace_settings.name = "Non-Color"
+        if role == "roughness":
+            tree.links.new(node.outputs["Color"], bsdf.inputs["Roughness"])
+        elif role == "normal":
+            nm = tree.nodes.new("ShaderNodeNormalMap")
+            nm.location = (-350, 300 - 300 * i)
+            tree.links.new(node.outputs["Color"], nm.inputs["Color"])
+            tree.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+
+
+def _tile_uv(me: bpy.types.Mesh, specs: dict[str, dict[str, Any]]) -> None:
+    """무늬가 실제 크기로 깔리게 UV를 만든다: 바닥·천장은 도면 X·Y, 벽·문짝은 면 가로·높이 기준."""
+    tiles = [specs.get(m.name, {}).get("tile_m") if m else None for m in me.materials]
+    if not any(tiles):
+        return
+    uv = me.uv_layers.get("UVMap") or me.uv_layers.new(name="UVMap")
+    for poly in me.polygons:
+        tile = tiles[poly.material_index]
+        if not tile:
+            continue
+        n = poly.normal
+        flat = abs(n.z) > 0.7
+        length = math.hypot(n.x, n.y) or 1.0
+        for li in poly.loop_indices:
+            p = me.vertices[me.loops[li].vertex_index].co
+            u, v = (p.x, p.y) if flat else ((-n.y * p.x + n.x * p.y) / length, p.z)
+            uv.data[li].uv = (u / tile[0], v / tile[1])
+
+
+class _Assets:
+    """라이브러리 GLB: 파일마다 한 번만 가져와 메시를 함께 쓴다 (FR-12)."""
+
+    def __init__(self, scene: bpy.types.Scene) -> None:
+        self.scene = scene
+        self.meshes: dict[str, bpy.types.Mesh] = {}
+        self.variants: dict[tuple[str, str, str], bpy.types.Material] = {}
+
+    def _import(self, path: str, code: str) -> bpy.types.Mesh:
+        old_objects, old_mats = set(bpy.data.objects), set(bpy.data.materials)
+        bpy.ops.import_scene.gltf(filepath=path)
+        new = [o for o in bpy.data.objects if o not in old_objects]
+        parts = sorted((o for o in new if o.type == "MESH"), key=lambda o: o.name)
+        if not parts:
+            raise RuntimeError(f"{code}: GLB 안에 메시가 없습니다")
+        bpy.context.view_layer.update()
+        for o in parts:  # 부모·축 변환을 메시에 적용해 원점 = 바닥면 중심, 정면 = -Y로 만든다
+            matrix = o.matrix_world.copy()
+            o.parent = None
+            if o.data.users > 1:
+                o.data = o.data.copy()
+            o.data.transform(matrix)
+            o.matrix_world = Matrix.Identity(4)
+        if len(parts) > 1:
+            for o in bpy.context.view_layer.objects:
+                o.select_set(o in parts)
+            bpy.context.view_layer.objects.active = parts[0]
+            bpy.ops.object.join()
+        me = parts[0].data
+        me.name = code
+        me["asset_code"] = code
+        for o in [o for o in bpy.data.objects if o not in old_objects]:
+            bpy.data.objects.remove(o)
+        for mat in [x for x in bpy.data.materials if x not in old_mats]:
+            slot = re.sub(r"\.\d{3}$", "", mat.name)
+            mat["slot"] = slot
+            mat.name = f"{code}:{slot}"
+            _preview_color(mat)
+        return me
+
+    def place(self, item: dict[str, Any]) -> bpy.types.Object:
+        """가구 하나를 놓는다. 색상 변형이면 그 객체의 재질만 사본으로 바꾼다 (FR-13, FR-14)."""
+        path = item["file"]
+        if path not in self.meshes:
+            self.meshes[path] = self._import(path, item["code"])
+        ob = bpy.data.objects.new(item["name"], self.meshes[path])
+        ob.location = Vector(item["location"])
+        ob.rotation_euler = Euler((0.0, 0.0, math.radians(item["rotation_z"])))
+        ob["asset_code"] = item["code"]
+        if item.get("label"):
+            ob["label"] = item["label"]
+        if item.get("variant"):
+            ob["variant"] = item["variant"]
+        if item.get("color_hex") and item.get("material_slot"):
+            for slot in ob.material_slots:
+                src = slot.material
+                if src is not None and src.get("slot") == item["material_slot"]:
+                    slot.link = "OBJECT"
+                    slot.material = self._variant(src, item)
+        return ob
+
+    def _variant(self, src: bpy.types.Material, item: dict[str, Any]) -> bpy.types.Material:
+        key = (src.name, item["variant"] or "", item["color_hex"])
+        if key not in self.variants:
+            mat = src.copy()
+            mat.name = f"{src.name}:{item['variant']}"
+            rgba = hex_to_linear(item["color_hex"])
+            mat.diffuse_color = rgba
+            bsdf = _principled(mat)
+            if bsdf is not None:
+                base = bsdf.inputs["Base Color"]
+                if base.is_linked:
+                    _tint(mat, base, rgba)
+                    # Workbench는 활성 이미지 노드를 그대로 그리므로, 빈 노드를 활성으로 두어 새 색이 보이게 한다
+                    blank = mat.node_tree.nodes.new("ShaderNodeTexImage")
+                    blank.name = "preview_color"
+                    mat.node_tree.nodes.active = blank
+                base.default_value = rgba
+            self.variants[key] = mat
+        return self.variants[key]
+
+
+def _principled(mat: bpy.types.Material) -> bpy.types.Node | None:
+    if mat.node_tree is None:
+        return None
+    return next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+
+
+def _base_image(mat: bpy.types.Material) -> bpy.types.Node | None:
+    """기본색에 연결된 이미지 노드 (사이에 다른 노드가 있어도 찾는다)."""
+    bsdf = _principled(mat)
+    todo = [bsdf.inputs["Base Color"]] if bsdf is not None else []
+    while todo:
+        for link in todo.pop().links:
+            if link.from_node.type == "TEX_IMAGE" and link.from_node.image is not None:
+                return link.from_node
+            todo += list(link.from_node.inputs)
+    return None
+
+
+def _image_mean(image: bpy.types.Image) -> list[float]:
+    """이미지 평균색 (선형 RGB)."""
+    small = image.copy()
+    small.scale(16, 16)
+    px = list(small.pixels)
+    bpy.data.images.remove(small)
+    n = len(px) // 4
+    mean = [sum(px[i::4]) / n for i in range(3)]
+    return [_srgb_to_linear(v) for v in mean] if image.colorspace_settings.name == "sRGB" else mean
+
+
+def _preview_color(mat: bpy.types.Material) -> None:
+    """Workbench 미리보기에 쓸 색·이미지를 정한다."""
+    node = _base_image(mat)
+    if node is not None:
+        mat.node_tree.nodes.active = node
+        mat.diffuse_color = (*_image_mean(node.image), 1.0)
+        return
+    bsdf = _principled(mat)
+    if bsdf is not None:
+        mat.diffuse_color = bsdf.inputs["Base Color"].default_value
+        mat.node_tree.nodes.active = bsdf
+
+
+def _tint(mat: bpy.types.Material, base: bpy.types.NodeSocket, rgba: tuple[float, ...]) -> None:
+    """무늬 이미지의 밝고 어두운 결은 살리고 색만 바꾼다: 새 색 × (밝기 ÷ 평균 밝기)."""
+    tree = mat.node_tree
+    source = base.links[0].from_socket
+    image = _base_image(mat)
+    mean = _image_mean(image.image) if image is not None else [0.5, 0.5, 0.5]
+    lum = max(0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2], 0.02)
+    gray = tree.nodes.new("ShaderNodeRGBToBW")
+    tree.links.new(source, gray.inputs["Color"])
+    ratio = tree.nodes.new("ShaderNodeMath")
+    ratio.operation = "DIVIDE"
+    ratio.inputs[1].default_value = lum
+    tree.links.new(gray.outputs["Val"], ratio.inputs[0])
+    mul = tree.nodes.new("ShaderNodeVectorMath")
+    mul.operation = "SCALE"
+    mul.inputs[0].default_value = rgba[:3]
+    tree.links.new(ratio.outputs["Value"], mul.inputs["Scale"])
+    tree.links.new(mul.outputs["Vector"], base)
 
 
 def _mesh_object(item: dict[str, Any], mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
@@ -195,6 +384,12 @@ def build(plan: dict[str, Any]) -> dict[str, Any]:
         cols[item["collection"]].objects.link(ob)
         objects[item["name"]] = ob
     _apply_cutters(plan["cutters"], objects, scene)
+    for item in plan["meshes"]:
+        _tile_uv(objects[item["name"]].data, plan["materials"])
+    assets = _Assets(scene)
+    placed = [assets.place(a) for a in plan.get("assets", [])]
+    for ob in placed:
+        cols["Furniture"].objects.link(ob)
     for lt in plan["lights"]:
         ob = _light(lt)
         cols["Lights"].objects.link(ob)
@@ -232,8 +427,20 @@ def summary() -> dict[str, Any]:
 
 
 def save_blend(path: str) -> None:
-    """`.blend` 저장 (상대 경로, FR-23)."""
+    """`.blend` 저장. 라이브러리 이미지는 .blend 기준 상대 경로로 연결한다 (FR-23)."""
     bpy.ops.wm.save_as_mainfile(filepath=path, relative_remap=True, compress=True)
+    outside = [
+        i for i in bpy.data.images if i.filepath and not i.packed_file and not i.filepath.startswith("//")
+    ]
+    if not outside:
+        return
+    for img in outside:
+        try:
+            img.filepath = bpy.path.relpath(img.filepath, start=os.path.dirname(path))
+        except ValueError:  # Windows에서 다른 드라이브에 있으면 상대 경로가 없어 .blend에 넣는다
+            img.pack()
+            img.filepath = "//" + os.path.basename(img.filepath)
+    bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
 
 
 def open_blend(path: str) -> dict[str, Any]:
@@ -285,7 +492,7 @@ def render_preview(
         data.sensor_width = 36
         tmp_cam = bpy.data.objects.new("_overview", data)
         scene.collection.objects.link(tmp_cam)
-        eye = center + Vector((-0.35 * span, -0.85 * span, 1.15 * span))
+        eye = center + Vector((-0.2 * span, -0.5 * span, 1.45 * span))
         direction = center - eye
         tmp_cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
         tmp_cam.location = eye
@@ -297,11 +504,16 @@ def render_preview(
         scene.render.engine = engine
     except TypeError:
         scene.render.engine = "BLENDER_WORKBENCH"
+    view = scene.view_settings
+    saved_view = (view.view_transform, view.exposure)
     if scene.render.engine == "BLENDER_WORKBENCH":
+        # 기본 설정(AgX)으로 그리면 마감 색이 어둡고 탁하게 보인다. 저장된 렌더 설정은 아래에서 되돌린다
+        view.view_transform, view.exposure = "Standard", 0.9
         sh = scene.display.shading
         sh.light = "STUDIO"
-        sh.color_type = "MATERIAL"
+        sh.color_type = "TEXTURE"  # 이미지가 없는 재질은 재질 색으로 그려진다
         sh.show_shadows = True
+        sh.shadow_intensity = 0.3
         sh.show_cavity = True
         sh.cavity_type = "WORLD"
         sh.show_object_outline = True
@@ -311,6 +523,7 @@ def render_preview(
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
+    view.view_transform, view.exposure = saved_view
     for ob in hidden:
         ob.hide_render = False
     if tmp_cam is not None:

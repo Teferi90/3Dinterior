@@ -1,7 +1,4 @@
-"""프로젝트 관리자가 에셋 라이브러리에 묻는 것 (③ `Library`가 이 모양을 제공한다).
-
-③이 완성되기 전과 테스트에서는 `DictCatalog`(asset.json 목록)를 쓴다.
-"""
+"""프로젝트 관리자가 에셋 라이브러리에 묻는 것. 실제로는 `LibraryCatalog`(③), 테스트는 `DictCatalog`."""
 
 from __future__ import annotations
 
@@ -10,6 +7,8 @@ import json
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
+
+from interior3d.library import AssetNotFound, Library
 
 
 @runtime_checkable
@@ -65,3 +64,25 @@ class DictCatalog:
         """asset.json 내용의 해시."""
         a = self._assets.get(code)
         return canonical_hash(a) if a is not None else None
+
+
+class LibraryCatalog:
+    """③ 에셋 라이브러리를 프로젝트 관리자에 연결한다."""
+
+    def __init__(self, library: Library) -> None:
+        self.library = library
+
+    def get(self, code: str) -> dict[str, Any] | None:
+        """코드의 asset.json 내용. 없으면 None."""
+        try:
+            return self.library.get(code).data
+        except AssetNotFound:
+            return None
+
+    def fits(self, code: str, footprint_mm: tuple[float, float], margin_mm: float = 0) -> bool:
+        """가구가 그 자리에 들어가는가. 없는 코드면 False."""
+        return code in self.library and self.library.fits(code, footprint_mm, margin_mm)
+
+    def asset_hash(self, code: str) -> str | None:
+        """asset.json과 렌더용 파일의 해시."""
+        return self.library.asset_hash(code)

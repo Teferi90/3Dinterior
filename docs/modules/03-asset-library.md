@@ -76,3 +76,21 @@ lib.files_for_scene(scene) -> set[Path]     # 장면에 필요한 파일 목록 
 ## 7. 완료 정의
 
 - AT 전부 통과, ②와 ④가 이 API만으로 에셋에 접근 (폴더 경로를 직접 조립하지 않음)
+
+## 사용법
+
+```bash
+interior3d library init                  # 폴더와 기본 에셋 4개 (FL-DEFAULT, PT-WHITE-01, FM-WHITE-01, BOX-GRAY)
+interior3d library list                  # 코드, 이름, 상태, 치수
+interior3d library show SOFA-A01
+interior3d library approve SOFA-A01      # 검수 대기 → 승인. reject, retire도 있음
+interior3d library verify                # 파일 누락·형식·색인 검사
+```
+
+### 3주차 구현 범위
+
+- `src/interior3d/library/`: 파일 저장소 + SQLite 색인, 코드 부여, 상태 전환, 검색·비슷한 에셋·자리 맞춤·추천, 장면별 파일 목록
+- 통과: AT-1~12 (`tests/unit/library`)
+- ⑧은 `LibraryCatalog`로 이 라이브러리를 쓴다 (자리보다 큰 가구, 없는 코드, 없는 색상은 변경을 거절)
+- 지시서의 빈 곳을 이렇게 정함: AT-4의 네 번째 상태 전환은 "반려 → 검수 대기"(다시 만들기). 해석기의 붙박이 기본 마감이 `FM-WHITE-01`이라 기본 에셋에 넣음
+- `model.glb`는 표준 glTF(Y가 위, m)로 저장한다. Blender로 가져오면 Z가 위, 정면이 -Y가 된다

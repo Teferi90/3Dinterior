@@ -2,12 +2,13 @@
 
 이 문서는 개발자가 아니어도 Windows PC에서 **도면 해석기(①)** 와 **장면 조립기(④)** 를 직접 돌려 보고 결과를 확인할 수 있도록 순서대로 적은 안내입니다. 명령은 모두 **PowerShell**에 복사해 붙여 넣으면 됩니다.
 
-> 지금 확인할 수 있는 것 (2주차 기준)
+> 지금 확인할 수 있는 것 (3주차 기준)
 > - 도면(DXF·DWG) → 장면 명세(JSON) + 해석 보고서(HTML)
 > - 장면 명세 → Blender 파일(.blend) + 위에서 본 미리보기 그림(PNG), 카메라 시점 미리보기
+> - 바닥재·타일·페인트를 샘플 사진으로 등록해 실제 무늬 크기로 깔기 (무료)
 > - 자동 테스트 (단위 테스트, Blender 테스트)
 >
-> 아직 안 되는 것: 사진→3D 가구, 에셋 라이브러리, 클라우드 투시도 렌더, 비교 이미지, 웹 화면. 그래서 마감은 임시 단색, 가구는 회색 상자로 보입니다.
+> 아직 안 되는 것: 클라우드 투시도 렌더, 비교 이미지, 웹 화면. 사진→3D 가구는 프로그램은 준비됐지만 Tripo 계정이 있어야 합니다. 그래서 등록하지 않은 마감은 임시 단색, 가구는 회색 상자로 보입니다.
 
 ## 0. 필요한 것 한눈에 보기
 
@@ -49,16 +50,16 @@
 
 ## 2. 코드 받기
 
-1·2주차 코드는 아직 main에 합쳐지지 않았습니다. PR이 1주차(#4) → 2주차(#5) → 이 안내와 Windows 보완(#6) 순서로 쌓여 있으므로, **맨 위 브랜치 하나만 받으면 모두 들어 있습니다.**
+1~3주차 코드는 아직 main에 합쳐지지 않았습니다. PR이 1주차(#4) → 2주차(#5) → 이 안내와 Windows 보완(#6) → 3주차 순서로 쌓여 있으므로, **맨 위 브랜치 하나만 받으면 모두 들어 있습니다.**
 
-- 받을 브랜치: **`claude/project-thread-qlti8c`** (PR #6 = 1·2주차 코드 + Windows 기본 설치 위치 자동 찾기 + 설정 오류 안내)
+- 받을 브랜치: **`claude/project-thread-ut6nf9`** (1~3주차 코드와 Windows 보완이 모두 들어 있음)
 - PR들이 main에 합쳐진 뒤에는 `main` 을 받으면 됩니다.
 
 ### 방법 A. Git으로 받기 (권장, 나중에 새 코드 받기 쉬움)
 
 ```powershell
 cd $HOME
-git clone -b claude/project-thread-qlti8c https://github.com/teferi90/3dinterior.git
+git clone -b claude/project-thread-ut6nf9 https://github.com/teferi90/3dinterior.git
 cd 3dinterior
 ```
 
@@ -71,9 +72,19 @@ cd $HOME\3dinterior
 git pull
 ```
 
+예전 브랜치(`claude/project-thread-qlti8c`)를 이미 받아 두었다면 한 번만 이렇게 바꿉니다. 3주차에 새 라이브러리가 추가되어 설치도 다시 합니다.
+
+```powershell
+cd $HOME\3dinterior
+git fetch
+git switch claude/project-thread-ut6nf9
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+```
+
 ### 방법 B. ZIP으로 받기
 
-1. 브라우저에서 GitHub에 로그인하고 https://github.com/teferi90/3dinterior/tree/claude/project-thread-qlti8c 를 엽니다.
+1. 브라우저에서 GitHub에 로그인하고 https://github.com/teferi90/3dinterior/tree/claude/project-thread-ut6nf9 를 엽니다.
 2. 초록색 **Code** 버튼 → **Download ZIP**.
 3. 압축을 `C:\Users\<내 이름>\3dinterior` 에 풉니다 (폴더 안에 바로 `README.md`, `src` 가 보여야 합니다).
 4. PowerShell에서 `cd $HOME\3dinterior`
@@ -256,7 +267,7 @@ start "$HOME\Documents\3d-test\c02\renders\rev-0000\preview_overview.png"
 start "$HOME\Documents\3d-test\c02\blend\rev-0000.blend"
 ```
 
-- PNG는 천장을 걷어 내고 위에서 내려다본 그림입니다. 마감은 임시 단색, 가구는 회색 상자입니다 (에셋 라이브러리 전이라 정상).
+- PNG는 천장을 걷어 내고 위에서 내려다본 그림입니다. 등록하지 않은 마감은 임시 단색, 가구는 회색 상자입니다. 이때 `[SCENE-010]`, `[SCENE-011]` 경고가 함께 나오는데 정상입니다.
 - `.blend` 는 Blender가 열립니다. 마우스 가운데 버튼 드래그로 돌려 볼 수 있고, 오른쪽 위 목록(Outliner)에서 `W-001`(벽), `R-001`(실), `D-001`(문) 같은 이름으로 객체를 찾을 수 있습니다. 이 이름은 보고서의 id와 같습니다.
 - `--preview` 를 빼면 .blend만 만들고 그림은 만들지 않습니다.
 
@@ -270,6 +281,18 @@ start "$HOME\Documents\3d-test\c02\renders\rev-0000\preview_CAM-01.png"
 ```
 
 `--camera CAM-01 --camera CAM-02` 처럼 여러 개를 한 번에 줄 수도 있습니다. 카메라가 없는 도면이면 이 단계는 건너뛰고 5-3의 위에서 본 그림만 봅니다.
+
+### 5-5. 마감재 등록해서 깔아 보기 (선택, 무료)
+
+도면에 적힌 마감재 코드로 샘플 사진을 등록하면, 다시 조립할 때 그 무늬가 실제 크기로 깔립니다. 아래는 가로 600, 세로 600mm 타일 예시입니다. `--code` 에는 5-3에서 `[SCENE-011]` 경고에 나온 코드를 적습니다.
+
+```powershell
+interior3d asset finish "$HOME\Pictures\타일.jpg" --category tile --name "포세린 타일" --tile 600x600 --gloss matte --code TL-PORC-01
+interior3d library approve TL-PORC-01
+interior3d library list
+```
+
+그다음 5-3의 assemble 명령을 다시 실행합니다. 등록한 파일은 `3dinterior\data\library\` 에 쌓입니다.
 
 ### 다른 시험 도면
 
