@@ -50,16 +50,13 @@
 
 ## 2. 코드 받기
 
-1~3주차 코드는 아직 main에 합쳐지지 않았습니다. PR이 1주차(#4) → 2주차(#5) → 이 안내와 Windows 보완(#6) → 3주차 순서로 쌓여 있으므로, **맨 위 브랜치 하나만 받으면 모두 들어 있습니다.**
-
-- 받을 브랜치: **`claude/project-thread-ut6nf9`** (1~3주차 코드와 Windows 보완이 모두 들어 있음)
-- PR들이 main에 합쳐진 뒤에는 `main` 을 받으면 됩니다.
+1~3주차 코드는 모두 `main`에 합쳐져 있습니다. `main` 하나만 받으면 됩니다.
 
 ### 방법 A. Git으로 받기 (권장, 나중에 새 코드 받기 쉬움)
 
 ```powershell
 cd $HOME
-git clone -b claude/project-thread-ut6nf9 https://github.com/teferi90/3dinterior.git
+git clone https://github.com/teferi90/3dinterior.git
 cd 3dinterior
 ```
 
@@ -72,19 +69,20 @@ cd $HOME\3dinterior
 git pull
 ```
 
-예전 브랜치(`claude/project-thread-qlti8c`)를 이미 받아 두었다면 한 번만 이렇게 바꿉니다. 3주차에 새 라이브러리가 추가되어 설치도 다시 합니다.
+예전 브랜치(`claude/project-thread-...`)를 이미 받아 두었다면 한 번만 이렇게 `main`으로 바꿉니다. 3주차에 새 라이브러리가 추가되어 설치도 다시 합니다.
 
 ```powershell
 cd $HOME\3dinterior
 git fetch
-git switch claude/project-thread-ut6nf9
+git switch main
+git pull
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 ```
 
 ### 방법 B. ZIP으로 받기
 
-1. 브라우저에서 GitHub에 로그인하고 https://github.com/teferi90/3dinterior/tree/claude/project-thread-ut6nf9 를 엽니다.
+1. 브라우저에서 GitHub에 로그인하고 https://github.com/teferi90/3dinterior 를 엽니다.
 2. 초록색 **Code** 버튼 → **Download ZIP**.
 3. 압축을 `C:\Users\<내 이름>\3dinterior` 에 풉니다 (폴더 안에 바로 `README.md`, `src` 가 보여야 합니다).
 4. PowerShell에서 `cd $HOME\3dinterior`
