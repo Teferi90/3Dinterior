@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from typing import Any
 
@@ -13,10 +14,13 @@ from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 
 from interior3d.common.warnings import Notices
+from interior3d.plan_parser.linework import Frame, dominant_angle, turn
 from interior3d.plan_parser.reader import PolyRec, Seg, SpaceData
 from interior3d.plan_parser.sheets import Sheet
 
 Pt = tuple[float, float]
+LEGEND_BELOW = 400.0  # 범례 견본 아래 문자
+LEGEND_SAMPLE = 2500.0  # 범례 견본의 최대 길이
 LEGEND_REACH = 1500.0  # 범례 견본 오른쪽 문자 (FR-15d)
 WALL_REACH = 300.0  # 색 선 ↔ 벽면
 MIN_TILE, MAX_TILE = 50.0, 2000.0
@@ -129,17 +133,17 @@ def _in_any_vp(p: Pt, sheet: Sheet) -> Any:
 def _legend(sheet: Sheet, segs: list[Seg], fills: list[PolyRec]) -> dict[str, str]:
     """범례: 뷰포트 밖의 짧은 색 견본 + 오른쪽 1,500mm 이내 문자 → {색: 제품 문자}."""
     table: dict[str, str] = {}
-    samples: list[tuple[str, float, float, float]] = []  # (색, 오른쪽 끝 x, 가운데 y, 높이)
+    samples: list[tuple[str, float, float, float, float]] = []  # (색, 왼쪽·오른쪽 끝 x, 가운데 y, 높이)
     for s in segs:
         mid = ((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2)
-        if s.color and _in_any_vp(mid, sheet) is None and s.length <= LEGEND_REACH:
-            samples.append((s.color, max(s.a[0], s.b[0]), mid[1], 0.0))
+        if s.color and _in_any_vp(mid, sheet) is None and s.length <= LEGEND_SAMPLE:
+            samples.append((s.color, min(s.a[0], s.b[0]), max(s.a[0], s.b[0]), mid[1], 0.0))
     for f in fills:
         xs, ys = [q[0] for q in f.points], [q[1] for q in f.points]
         c = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
-        if f.color and _in_any_vp(c, sheet) is None and max(xs) - min(xs) <= LEGEND_REACH:
-            samples.append((f.color, max(xs), c[1], max(ys) - min(ys)))
-    for color, x_end, y, h in samples:
+        if f.color and _in_any_vp(c, sheet) is None and max(xs) - min(xs) <= LEGEND_SAMPLE:
+            samples.append((f.color, min(xs), max(xs), c[1], max(ys) - min(ys)))
+    for color, x_start, x_end, y, h in samples:
         best = None
         for t in sheet.texts:
             dx = t.pos[0] - x_end
@@ -147,8 +151,16 @@ def _legend(sheet: Sheet, segs: list[Seg], fills: list[PolyRec]) -> dict[str, st
             if 0 <= dx <= LEGEND_REACH and dy <= max(400.0, h / 2):
                 if best is None or dx < best[0]:
                     best = (dx, t.text.replace("\n", " ").strip())
+        if best is None:
+            # 견본 바로 아래에 왼쪽을 맞춰 적은 문자 (실제 도면 2: 견본이 문자보다 100~310mm 위)
+            under = [
+                (y - t.pos[1], t.text.replace("\n", " ").strip())
+                for t in sheet.texts
+                if x_start - 100 <= t.pos[0] <= x_end and 0 < y - t.pos[1] <= LEGEND_BELOW
+            ]
+            best = min(under, default=None)
         if best and color not in table:
-            table[color] = best[1]
+            table[color] = re.sub(r"\s+", " ", best[1].lstrip("*")).strip()
     return table
 
 
@@ -159,6 +171,7 @@ def wallpaper_notes(
     walls: dict[str, Polygon],
     fill_layers: set[str],
     notices: Notices,
+    ceiling_segs: list[Seg] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """도배마감 시트의 색 선·색 채움 → 실별 벽면 메모 (FR-15d)."""
     from interior3d.plan_parser.layer_map import norm_layer
@@ -175,12 +188,16 @@ def wallpaper_notes(
             p for p in sp.polys if p.hatch and norm_layer(p.layer) in fill_layers and sh.contains(p.points[0])
         ]
         legend = _legend(sh, segs, fills)
+        # 색 채움의 테두리로 그린 사각형은 벽면 선이 아님
+        fill_edges = [Polygon(f.points).buffer(0).exterior.buffer(20.0) for f in fills if len(f.points) >= 3]
         line_walls: dict[str, set[str]] = {}
         for s in segs:
             mid = ((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2)
             vp = _in_any_vp(mid, sh)
             if vp is None:
                 continue  # 범례
+            if any(e.contains(LineString([s.a, s.b])) for e in fill_edges):
+                continue
             label = legend.get(s.color or "")
             if label is None:
                 notices.add(
@@ -232,7 +249,17 @@ def wallpaper_notes(
             rid = next((r for r, poly in rooms.items() if poly.contains(mc)), None)
             if rid is None:
                 continue
-            surface = "ceiling" if "천장" in label else "wall"
+            partial = _on_ceiling_shape([vp.to_model(q) for q in f.points], ceiling_segs or [])
+            if partial:
+                notices.add(
+                    "PLAN-074",
+                    "info",
+                    f"도배마감 시트의 색 채움({label})이 천장 모양 선과 같은 자리여서 천장 일부 영역의 마감으로 읽었습니다. "
+                    "벽 마감이면 운영 화면에서 바꾸세요.",
+                    f.handle,
+                )
+                label += " (일부 영역)"
+            surface = "ceiling" if partial or "천장" in label else "wall"
             if surface == "ceiling":
                 _add(
                     out,
@@ -255,6 +282,18 @@ def wallpaper_notes(
                     },
                 )
     return out
+
+
+def _on_ceiling_shape(points: list[Pt], segs: list[Seg]) -> bool:
+    """색 채움이 천장 모양 선(우물천장·간접조명 외곽)과 세 변 넘게 겹치는가 (실제 도면 2 거실)."""
+    if len(points) != 4 or not segs:
+        return False
+    lines = [(s.a, s.b) for s in segs if s.length > 0]
+    ring = [(points[k], points[(k + 1) % 4]) for k in range(4)]
+    ang = dominant_angle(ring)
+    xs, ys = zip(*(turn(q, -ang) for q in points), strict=True)
+    cover = Frame(lines, ang).coverage((min(xs), min(ys), max(xs), max(ys)))
+    return sum(c >= 0.8 for c in cover) >= 3
 
 
 def _add(out: dict[str, list[dict[str, Any]]], rid: str, note: dict[str, Any]) -> None:
