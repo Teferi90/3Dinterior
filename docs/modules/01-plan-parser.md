@@ -182,3 +182,25 @@ v0.2 기준 코드 중 `PLAN-002`(폴리라인 틈 자동 닫기), `PLAN-050/051
 - AT 전부 통과(AT-17은 변환기 있는 PC에서 1회 이상), HC-1·HC-2·HC-2b 확인
 - `interior3d parse` 사용법이 이 문서 끝 "사용법"에 추가됨
 - 질의 답 반영(HC-4)은 이 모듈 PR을 막지 않음 (답이 오면 대응표·설정 변경 PR을 따로)
+
+## 사용법
+
+```bash
+# 합성 테스트 도면 다시 만들기 (testdata/synthetic/dxf, expected)
+python tools/make_test_dxf.py
+
+# 도면 해석: 장면 명세 JSON + 해석 보고서 HTML (DWG는 설정의 변환기로 DXF로 바꿈)
+interior3d parse testdata/synthetic/dxf/c02_two_rooms.dxf --out out/c02.scene.json
+#   → out/c02.scene.json, out/c02.report.html (추출 평면 그림, 경고 표, 평면 후보, 시트 목록)
+interior3d parse 도면.dwg --plan-candidate 2      # 최종 평면을 후보 2번으로
+```
+
+파이썬에서는 `plan_parser.parse(paths, settings, layer_map) -> Scene`, 보고서 정보까지 필요하면 `parse_drawing(...)`.
+
+### 1주차 구현 범위 (작업 순서 1~3)
+
+- 합성 도면: `c01`, `c02`, `c03`, `c08`, `c09`, `c10`, `c12` (나머지는 2주차 작업과 함께)
+- 시트 판별, 최종 평면 선택, 뷰포트 좌표 변환, 벽·기둥·문(여닫이·양개)·창·실, 실 이름(평면도 시트 → 모형 공간 문자), 카메라 초안
+- 통과: AT-1(위 케이스), AT-2~6, AT-11, AT-12, AT-14, AT-15, AT-16(같은 파일 두 번), AT-18(위 케이스)
+- 아직: 입면 짝짓기·천장고 문자(AT-7·8), 미닫이(AT-9), 가구·붙박이(AT-10·19), 경고 케이스 c11(AT-13), 다시 해석 재적용(AT-16 둘째), 천장·조명·마감 메모(AT-20~23)
+- 벽 모서리 정사각형은 더 긴 벽 조각이 가져간다 (문·창 틈으로 나뉜 벽은 조각 길이 기준). 벽 영역 합은 도면과 같다

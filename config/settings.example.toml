@@ -12,6 +12,8 @@ eye_height_mm = 1500
 [plan_parser]
 # 도면 해석기 기본값 (docs/modules/01-plan-parser.md, 회사 확인 Q13에 따라 바꿈)
 default_floor_finish = "FL-DEFAULT"     # 바닥 무늬(tile) 없는 실의 기본 바닥재 (마루)
+default_wall_finish = "PT-WHITE-01"     # 실 벽 기본 마감 (상담 화면에서 바꿈)
+default_ceiling_finish = "PT-WHITE-01"  # 실 천장 기본 마감
 default_builtin_finish = "FM-WHITE-01"  # 붙박이 문짝 기본 마감
 default_color_temp_k = 3000             # 조명 기호표 대응을 못 찾을 때
 builtin_height_mm = { base_cabinet = 850, wall_cabinet = 750, tall_cabinet = 0, wardrobe = 0, island = 900, shelf = 0 }   # 0 = 천장고까지

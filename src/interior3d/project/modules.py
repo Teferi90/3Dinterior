@@ -1,0 +1,83 @@
+"""프로젝트 관리자가 부르는 ①~⑤ 모듈의 모양. 실제 모듈은 완성될 때마다 연결하고, 테스트는 가짜로 바꾼다."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+
+@dataclass
+class AssembleResult:
+    """④ 장면 조립 결과."""
+
+    blend_path: Path
+    object_names: list[str]
+    absolute_paths: list[str] = field(default_factory=list)
+
+
+@dataclass
+class RenderResult:
+    """⑤ 시점 하나 렌더 결과."""
+
+    path: Path
+    width: int
+    height: int
+    job_id: str | None = None
+    cost_usd: float | None = None
+
+
+class StageError(RuntimeError):
+    """모듈이 사람이 읽을 수 있는 한국어 이유와 함께 실패를 알림."""
+
+    def __init__(self, message_ko: str) -> None:
+        super().__init__(message_ko)
+        self.message_ko = message_ko
+
+
+class PipelineModules(Protocol):
+    """단계 실행에 쓰는 모듈 묶음."""
+
+    versions: Mapping[str, str]
+
+    def parse(self, source: Path, *, project_id: str, project_name: str) -> dict[str, Any]:
+        """① 도면 → 장면 명세 dict (리비전 정보는 프로젝트 관리자가 채움)."""
+
+    def assemble(self, scene_path: Path, out_blend: Path) -> AssembleResult:
+        """④ 장면 명세 → .blend."""
+
+    def preview(self, blend_path: Path, cameras: list[dict[str, Any]], out_dir: Path) -> dict[str, Path]:
+        """④ 미리보기 PNG (카메라 id → 파일)."""
+
+    def render(
+        self, blend_path: Path, camera: dict[str, Any], render: dict[str, Any], out_path: Path
+    ) -> RenderResult:
+        """⑤ 시점 하나 투시도."""
+
+
+class UnconnectedModules:
+    """아직 연결되지 않은 모듈. 부르면 한국어 안내와 함께 실패한다."""
+
+    versions: Mapping[str, str] = {}
+
+    def _fail(self, name: str) -> Any:
+        raise StageError(f"{name} 모듈이 아직 연결되지 않았습니다. 개발 중인 기능입니다.")
+
+    def parse(self, source: Path, *, project_id: str, project_name: str) -> dict[str, Any]:
+        """연결 전."""
+        return self._fail("도면 읽기")
+
+    def assemble(self, scene_path: Path, out_blend: Path) -> AssembleResult:
+        """연결 전."""
+        return self._fail("3D 장면 만들기")
+
+    def preview(self, blend_path: Path, cameras: list[dict[str, Any]], out_dir: Path) -> dict[str, Path]:
+        """연결 전."""
+        return self._fail("미리보기")
+
+    def render(
+        self, blend_path: Path, camera: dict[str, Any], render: dict[str, Any], out_path: Path
+    ) -> RenderResult:
+        """연결 전."""
+        return self._fail("투시도 만들기")

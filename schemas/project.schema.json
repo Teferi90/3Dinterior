@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "project_id", "name", "created_at", "updated_at", "current_revision", "stages", "sources", "revisions", "outputs"],
   "properties": {
-    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$", "description": "1.1: render 단계의 카메라별 상태(stages[].cameras)" },
     "project_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
     "name": { "type": "string", "minLength": 1 },
     "client": { "type": "string" },
@@ -148,7 +148,22 @@
           }
         },
         "error_ko": { "type": ["string", "null"] },
-        "next_action_ko": { "type": "string", "description": "사람에게 안내할 다음 할 일" }
+        "next_action_ko": { "type": "string", "description": "사람에게 안내할 다음 할 일" },
+        "cameras": {
+          "type": "object",
+          "description": "카메라별 상태 (render 단계만, 1.1). 키는 카메라 id. 다시 실행하면 실패했거나 입력이 바뀐 카메라만 렌더",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["status"],
+            "properties": {
+              "status": { "enum": ["pending", "running", "done", "failed", "outdated"] },
+              "input_hash": { "type": "string" },
+              "output_id": { "type": "string", "pattern": "^O-[0-9]{4,}$" },
+              "error_ko": { "type": ["string", "null"] }
+            }
+          }
+        }
       }
     }
   }
