@@ -161,8 +161,8 @@ def _read_toml(path: Path) -> dict[str, Any]:
 
 def write_dotenv(path: Path, name: str, value: str) -> None:
     """`.env`에 `NAME=값` 한 줄을 넣거나 바꾼다. 다른 줄은 그대로 둔다."""
-    if not value or any(c.isspace() or c in "\"'#" for c in value):
-        raise ValueError("값이 비었거나 띄어쓰기·따옴표가 들어 있습니다")
+    if not value or any(c.isspace() or not c.isprintable() or c in "\"'#" for c in value):
+        raise ValueError("값이 비었거나 띄어쓰기·따옴표·보이지 않는 글자가 들어 있습니다")
     lines = path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
     keep = [x for x in lines if x.split("=", 1)[0].removeprefix("export ").strip() != name]
     path.write_text("\n".join([*keep, f"{name}={value}"]) + "\n", encoding="utf-8")

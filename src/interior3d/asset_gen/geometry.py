@@ -12,6 +12,9 @@ from pathlib import Path
 import fast_simplification
 import numpy as np
 import trimesh
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 from trimesh.visual.material import PBRMaterial
 
 #: glTF(Y 위) → Z 위: (x, y, z) → (x, -z, y)
@@ -117,29 +120,67 @@ def face_count(meshes: list[trimesh.Trimesh]) -> int:
     return sum(len(m.faces) for m in meshes)
 
 
+def _charts(faces: np.ndarray, n_vertices: int) -> np.ndarray:
+    """꼭짓점마다 무늬 조각(UV가 이어진 덩어리) 번호."""
+    pairs = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]]])
+    graph = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n_vertices, n_vertices))
+    return connected_components(graph, directed=False)[1]
+
+
 def _simplify(mesh: trimesh.Trimesh, target: int) -> trimesh.Trimesh:
-    """면 수를 줄이고, 무늬 좌표(UV)는 합쳐진 원래 꼭짓점 중 가장 가까운 것에서 가져온다."""
-    pts = np.asarray(mesh.vertices, dtype=np.float32)
-    faces = np.asarray(mesh.faces, dtype=np.int32)
-    _, _, collapses = fast_simplification.simplify(pts, faces, target_count=target, return_collapses=True)
-    new_pts, new_faces, mapping = fast_simplification.replay_simplification(pts, faces, collapses)
+    """면 수를 줄인다.
+
+    Tripo 모델은 무늬 조각마다 꼭짓점이 따로라서, 그대로 줄이면 조각 경계가 서로 다르게 움직여 틈이 벌어진다.
+    그래서 같은 자리의 꼭짓점을 합쳐 형태만 먼저 줄이고, 무늬 좌표와 법선은 원래 모델의 가장 가까운 면이 속한
+    조각에서 다시 가져온다.
+    """
+    pts = np.asarray(mesh.vertices, dtype=float)
+    faces = np.asarray(mesh.faces, dtype=np.int64)
+    span = max(float(np.ptp(pts, axis=0).max()), 1e-9)
+    grid = np.rint((pts - pts.min(axis=0)) / (span * 1e-6)).astype(np.int64)
+    _, first, inverse = np.unique(grid, axis=0, return_index=True, return_inverse=True)
+    welded = inverse.ravel()[faces]
+    solid = (welded[:, 0] != welded[:, 1]) & (welded[:, 1] != welded[:, 2]) & (welded[:, 2] != welded[:, 0])
+    new_pts, new_faces = fast_simplification.simplify(
+        pts[first].astype(np.float32), welded[solid].astype(np.int32), target_count=target
+    )[:2]
     if not len(new_faces):
         return mesh
-    visual = None
+    new_pts, new_faces = np.asarray(new_pts, dtype=float), np.asarray(new_faces, dtype=np.int64)
+    material = getattr(mesh.visual, "material", None)
     uv = getattr(mesh.visual, "uv", None)
-    if uv is not None and len(uv) == len(pts):
-        d = np.full(len(pts), np.inf)
-        ok = (mapping >= 0) & (mapping < len(new_pts))
-        d[ok] = np.linalg.norm(pts[ok] - new_pts[mapping[ok]], axis=1)
-        order = np.lexsort((d, mapping))
-        order = order[ok[order]]
-        first = np.unique(mapping[order], return_index=True)
-        new_uv = np.zeros((len(new_pts), 2))
-        new_uv[first[0]] = np.asarray(uv)[order[first[1]]]
-        visual = trimesh.visual.TextureVisuals(uv=new_uv, material=mesh.visual.material)
-    elif hasattr(mesh.visual, "material"):
-        visual = trimesh.visual.TextureVisuals(material=mesh.visual.material)
-    return trimesh.Trimesh(new_pts, new_faces, visual=visual, process=False)
+    if uv is None or len(uv) != len(pts):
+        visual = None if material is None else trimesh.visual.TextureVisuals(material=material)
+        return trimesh.Trimesh(new_pts, new_faces, visual=visual, process=False)
+
+    chart = _charts(faces, len(pts))
+    # 새 면마다: 가까운 원래 면 중 같은 쪽을 보는 것 → 그 면의 무늬 조각 (얇은 쿠션의 반대쪽 면을 고르지 않게)
+    old_normal = _normals(pts[faces])
+    new_normal = _normals(new_pts[new_faces])
+    k = min(8, len(faces))
+    dist, near = cKDTree(pts[faces].mean(axis=1)).query(new_pts[new_faces].mean(axis=1), k=k)
+    dist, near = dist.reshape(len(new_faces), k), near.reshape(len(new_faces), k)
+    away = np.einsum("ijk,ik->ij", old_normal[near], new_normal) < 0.2
+    pick = near[np.arange(len(near)), np.argmin(dist + away * span, axis=1)]
+    face_chart = chart[faces[pick, 0]]
+    # 꼭짓점을 (자리, 조각)마다 하나씩 두고, 같은 조각의 가장 가까운 원래 꼭짓점 값을 쓴다
+    corner = np.stack([new_faces.ravel(), np.repeat(face_chart, 3)], axis=1)
+    pairs, index = np.unique(corner, axis=0, return_inverse=True)
+    apart = span * 10  # 다른 조각은 항상 더 멀게
+    tree = cKDTree(np.column_stack([pts, chart * apart]))
+    _, source = tree.query(np.column_stack([new_pts[pairs[:, 0]], pairs[:, 1] * apart]))
+    return trimesh.Trimesh(
+        new_pts[pairs[:, 0]],
+        index.reshape(-1, 3),
+        vertex_normals=np.asarray(mesh.vertex_normals)[source],
+        visual=trimesh.visual.TextureVisuals(uv=np.asarray(uv)[source], material=material),
+        process=False,
+    )
+
+
+def _normals(tris: np.ndarray) -> np.ndarray:
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    return n / np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
 
 
 def limit_faces(meshes: list[trimesh.Trimesh], max_faces: int) -> list[trimesh.Trimesh]:

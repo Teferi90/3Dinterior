@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import argparse
-import getpass
 import re
 from collections.abc import Callable
 from pathlib import Path
 
 from interior3d.asset_gen import excel
-from interior3d.asset_gen.generator import AssetGenerator, GenerationError, GenResult
+from interior3d.asset_gen.generator import VIEW_KO, AssetGenerator, GenerationError, GenResult
 from interior3d.asset_gen.intake import IntakeRejected, list_photos
+from interior3d.asset_gen.secret_input import read_secret
 from interior3d.asset_gen.tripo_client import TripoClient, TripoError
 from interior3d.common.settings import get_settings, write_dotenv
+from interior3d.common.warnings import Notice
 from interior3d.library import LibraryError
 
 
@@ -67,6 +68,16 @@ def _intake_excel(a: argparse.Namespace) -> int:
     return 0 if good == len(rows) else 1
 
 
+def _show_check(photos: dict[str, Path], notices: list[Notice]) -> None:
+    for n in notices:
+        print(f"  [{n.code}] {n.message_ko}")
+    names = ", ".join(f"{VIEW_KO[v]} {p.name}" for v, p in photos.items())
+    print(f"  Tripo에 보낼 사진: {names}")
+    print(
+        f"  만들기 전에 이 폴더에서 제품 전체가 보이는지 확인해 주세요: {next(iter(photos.values())).parent}"
+    )
+
+
 def _generate(a: argparse.Namespace) -> int:
     g = _gen()
     if not a.intake and not a.all_pending:
@@ -78,6 +89,9 @@ def _generate(a: argparse.Namespace) -> int:
         for e in rows:
             note = "정보 부족" if e.problems else (e.mode or "외부 비용 없음")
             print(f"{e.intake_id} {e.name_ko}: ${e.usd:.2f} ({note})")
+        for e in rows:
+            if e.kind == "furniture" and not e.problems:
+                _show_check(*g.check_intake(e.intake_id))
         print(f"예상 비용 합계 ${sum(e.usd for e in rows):.2f} ({len(rows)}건, 실제 호출 없음)")
         return 0
     return _report(g.generate(ids))
@@ -92,14 +106,28 @@ def _tripo_check(a: argparse.Namespace) -> int:
 
 def _tripo_key(a: argparse.Namespace) -> int:
     s = get_settings()
-    value = getpass.getpass("Tripo API 키를 붙여 넣고 Enter (화면에는 보이지 않습니다): ").strip()
+    value = read_secret(
+        "Tripo API 키를 붙여 넣고 Enter (화면에는 *로 보이거나 아무것도 안 보입니다): "
+    ).strip()
     write_dotenv(s.home / ".env", s["tripo"]["api_key_env"], value)
     print(f"키를 이 PC의 {s.home / '.env'} 에만 저장했습니다. 이 파일은 Git에 올라가지 않습니다.")
     return _tripo_check(a)
 
 
 def _regen(a: argparse.Namespace) -> int:
-    return _report([_gen().regenerate(a.code, a.reason)])
+    g = _gen()
+    if a.dry_run:
+        photos, notices = g.check_asset(a.code, a.use)
+        _show_check(photos, notices)
+        print(f"예상 비용 ${g.unit_cost():.2f} (실제 호출 없음)")
+        return 0
+    return _report([g.regenerate(a.code, a.reason, a.use)])
+
+
+def _rebuild(a: argparse.Namespace) -> int:
+    _gen().rebuild_asset(a.code)
+    print(f"{a.code}를 받아 둔 원본으로 다시 정리했습니다 (비용 없음).")
+    return 0
 
 
 def _rotate(a: argparse.Namespace) -> int:
@@ -152,6 +180,11 @@ def _guard(func: Callable[[argparse.Namespace], int]) -> Callable[[argparse.Name
             print(e.message_ko)
         except KeyError as e:
             print(f"접수 번호를 찾을 수 없습니다: {e.args[0]}")
+        except PermissionError:
+            print(
+                "파일이 다른 프로그램에서 열려 있습니다. 3D 뷰어, 사진 앱, 탐색기 창을 닫고 "
+                "다시 실행해 주세요."
+            )
         except (OSError, ValueError) as e:
             print(f"실행하지 못했습니다: {e}")
         return 2
@@ -183,6 +216,14 @@ def register(sub: argparse._SubParsersAction) -> None:
     sp = add("regen", _regen, "가구 다시 만들기 (Tripo 비용이 듦)")
     sp.add_argument("code")
     sp.add_argument("--reason", required=True)
+    sp.add_argument(
+        "--use",
+        choices=["auto", "front", "45"],
+        default="auto",
+        help="보낼 사진: auto=정면+옆·뒷면, front=정면만, 45=45도 사진만",
+    )
+    sp.add_argument("--dry-run", action="store_true", help="호출 없이 보낼 사진과 비용만 확인")
+    add("rebuild", _rebuild, "받아 둔 3D 원본으로 모델·썸네일 다시 만들기 (비용 없음)").add_argument("code")
     sp = add("rotate", _rotate, "정면 방향 돌리기 (비용 없음)")
     sp.add_argument("code")
     sp.add_argument("degrees", type=int, choices=[90, 180, 270])

@@ -103,6 +103,7 @@ timeout_s = 600
 
 [asset_gen]
 min_photo_px = 1000          # 긴 변이 이보다 작으면 ASSET-001
+background_model = "birefnet-general-lite"  # 배경 제거 모델 (rembg). u2net·isnet은 밝은 소파에서 방석만 남김
 min_finish_px = 500          # 마감재 사진 짧은 변이 이보다 작으면 ASSET-040
 max_faces = 300000
 lowpoly_faces = 20000

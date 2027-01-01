@@ -12,24 +12,20 @@ _AZIMUTH = 30.0  # 정면(-Y)에서 옆으로 돌아간 각도
 _ELEVATION = 45.0
 
 
-def _face_colors(mesh: trimesh.Trimesh) -> np.ndarray:
-    """면마다 색 하나 (0~1 RGB). 무늬 이미지가 있으면 면 중심에서 읽는다."""
-    n = len(mesh.faces)
+def _surface(mesh: trimesh.Trimesh) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None]:
+    """(바탕색 RGB 0~1, 무늬 이미지, 면마다 UV 3개). 무늬가 없으면 뒤의 둘은 None."""
     mat = getattr(mesh.visual, "material", None)
     factor = getattr(mat, "baseColorFactor", None)
-    base = np.array([0.7, 0.7, 0.7]) if factor is None else np.asarray(factor, dtype=float)[:3]
-    if base.max() > 1.0:
-        base = base / 255.0
     image = getattr(mat, "baseColorTexture", None)
     uv = getattr(mesh.visual, "uv", None)
-    if image is None or uv is None or len(uv) != len(mesh.vertices):
-        return np.tile(base, (n, 1))
-    img = np.asarray(image.convert("RGB"), dtype=float) / 255.0
-    h, w = img.shape[:2]
-    c = np.asarray(uv)[mesh.faces].mean(axis=1)
-    x = (np.mod(c[:, 0], 1.0) * (w - 1)).astype(int)
-    y = ((1.0 - np.mod(c[:, 1], 1.0)) * (h - 1)).astype(int)
-    return img[y, x] * (base if factor is not None else 1.0)
+    textured = image is not None and uv is not None and len(uv) == len(mesh.vertices)
+    base = np.ones(3) if textured else np.full(3, 0.7)
+    if factor is not None:
+        base = np.asarray(factor, dtype=float)[:3]
+        base = base / 255.0 if base.max() > 1.0 else base
+    if not textured:
+        return base, None, None
+    return base, np.asarray(image.convert("RGB"), dtype=float) / 255.0, np.asarray(uv)[mesh.faces]
 
 
 def render(meshes: list[trimesh.Trimesh], size: int = 512) -> Image.Image:
@@ -41,17 +37,23 @@ def render(meshes: list[trimesh.Trimesh], size: int = 512) -> Image.Image:
     right /= np.linalg.norm(right)
     up = np.cross(eye, right)
     tris = np.concatenate([m.vertices[m.faces] for m in meshes])
-    colors = np.concatenate([_face_colors(m) for m in meshes])
+    surfaces = [_surface(m) for m in meshes]
+    owner = np.repeat(np.arange(len(meshes)), [len(m.faces) for m in meshes])
+    uvs = np.concatenate(
+        [
+            np.zeros((len(m.faces), 3, 2)) if s[2] is None else s[2]
+            for m, s in zip(meshes, surfaces, strict=True)
+        ]
+    )
     normals = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     length = np.linalg.norm(normals, axis=1)
     keep = length > 1e-9
-    tris, colors, normals = tris[keep], colors[keep], normals[keep] / length[keep][:, None]
+    tris, owner, uvs, normals = tris[keep], owner[keep], uvs[keep], normals[keep] / length[keep][:, None]
     light = np.array([-0.35, -0.6, 0.72])
     light /= np.linalg.norm(light)
     # 안팎이 뒤집힌 면도 보이게 보는 쪽으로 돌린 법선으로 밝기를 정한다
     normals = normals * np.where((normals @ eye) < 0, -1.0, 1.0)[:, None]
     shade = 0.55 + 0.45 * np.clip(normals @ light, 0, 1)
-    colors = np.clip(colors * shade[:, None], 0, 1)
     p = np.stack([tris @ right, tris @ up, tris @ eye], axis=-1)
     lo, hi = p[..., :2].min(axis=(0, 1)), p[..., :2].max(axis=(0, 1))
     scale = px * 0.86 / max(float((hi - lo).max()), 1e-6)
@@ -74,9 +76,19 @@ def render(meshes: list[trimesh.Trimesh], size: int = 512) -> Image.Image:
         zz = w0 * z[0] + w1 * z[1] + w2 * z[2]
         view = depth[y0:y1, x0:x1]
         hit = (w0 >= -1e-6) & (w1 >= -1e-6) & (w2 >= -1e-6) & (zz > view)
+        if not hit.any():
+            continue
         view[hit] = zz[hit]
-        out[y0:y1, x0:x1][hit] = colors[i]
-    img = Image.fromarray((out * 255).astype(np.uint8))
+        base, image, _ = surfaces[owner[i]]
+        color = base * shade[i]
+        if image is not None:
+            t = uvs[i]
+            u = (w0[hit] * t[0, 0] + w1[hit] * t[1, 0] + w2[hit] * t[2, 0]) % 1.0
+            v = (w0[hit] * t[0, 1] + w1[hit] * t[1, 1] + w2[hit] * t[2, 1]) % 1.0
+            h, w = image.shape[:2]
+            color = color * image[((1.0 - v) * (h - 1)).astype(int), (u * (w - 1)).astype(int)]
+        out[y0:y1, x0:x1][hit] = color
+    img = Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8))
     return img.resize((size, size), Image.Resampling.LANCZOS)
 
 

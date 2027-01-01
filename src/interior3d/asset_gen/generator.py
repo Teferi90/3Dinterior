@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -14,7 +14,7 @@ from typing import Any
 import trimesh
 from PIL import Image, ImageOps
 
-from interior3d.asset_gen import finish_material, geometry
+from interior3d.asset_gen import finish_material, geometry, photo
 from interior3d.asset_gen.background import BackgroundError, BackgroundRemover, RembgRemover
 from interior3d.asset_gen.intake import IntakeStore, Problem, blocking
 from interior3d.asset_gen.thumbnail import write_thumbnail
@@ -34,6 +34,7 @@ APPLIES_TO = {
     "tile": ["floor", "wall"],
     "film": ["cabinet", "countertop"],
 }
+VIEW_KO = {"front": "정면", "left": "왼쪽", "back": "뒷면", "right": "오른쪽"}
 _TURN_NOTE = "회전 보정"
 _SHAPE_NOTE = "ASSET-020"
 
@@ -130,7 +131,7 @@ class AssetGenerator:
         self.intake = intake
         self.guard = guard
         self.tripo = tripo or TripoClient(settings)
-        self.remover = remover or RembgRemover()
+        self.remover = remover or RembgRemover(str(self._g("background_model", "birefnet-general-lite")))
         self.clock = clock
 
     @classmethod
@@ -339,7 +340,7 @@ class AssetGenerator:
                     name = "45" if n45 == 1 else f"45-{n45}"
                 files[f"source/{name}{src.suffix.lower()}"] = src
                 if view in VIEW_ORDER:
-                    nobg[view] = self.remover.remove(src, work / f"nobg_{view}.png")
+                    nobg[view] = self._prepare(src, view, size, work, iid, res.notices).path
                     files[f"source/nobg_{view}.png"] = nobg[view]
             try:
                 raw = self._call_tripo(nobg, work, attempts, f"{iid} {data['name_ko']}", res)
@@ -384,6 +385,70 @@ class AssetGenerator:
             raise GenerationError(
                 "ASSET-011", f"받은 3D 파일을 정리하지 못했습니다 ({type(e).__name__}: {e}).", ref
             ) from e
+
+    def _prepare(
+        self, src: Path, view: str, size: Sequence[float], work: Path, ref: str, notices: list[Notice]
+    ) -> photo.Prepared:
+        """보낼 사진 한 장. 배경 제거를 믿을 수 없어 원본을 쓰면 `ASSET-005`로 알린다."""
+        p = photo.prepare(src, work / f"nobg_{view}.png", view, size, self.remover)
+        if p.kept_original:
+            notices.append(
+                Notice(
+                    code="ASSET-005",
+                    level="warn",
+                    message_ko=f"{VIEW_KO[view]} 사진에서 배경을 지웠더니 {p.reason_ko}. 원본 사진을 그대로 씁니다.",
+                    ref=ref,
+                )
+            )
+        return p
+
+    def check_photos(
+        self, folder: Path, photos: Mapping[str, Path], size: Sequence[float], ref: str
+    ) -> tuple[dict[str, Path], list[Notice]]:
+        """Tripo에 보낼 사진을 folder에 만들어 본다 (비용 없음). 돈을 쓰기 전에 눈으로 확인하는 용도."""
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.glob("nobg_*.png"):
+            old.unlink()
+        notices: list[Notice] = []
+        out = {
+            v: self._prepare(photos[v], v, size, folder, ref, notices).path for v in VIEW_ORDER if v in photos
+        }
+        return out, notices
+
+    def check_intake(self, intake_id: str) -> tuple[dict[str, Path], list[Notice]]:
+        """접수한 가구의 보낼 사진 확인."""
+        d = self.intake.load(intake_id)
+        folder = self.intake.folder(intake_id)
+        photos = {p["view"]: folder / p["file"] for p in d["photos"]}
+        return self.check_photos(
+            self.intake.root.parent / "photo-check" / intake_id, photos, d["size_mm"], intake_id
+        )
+
+    def source_photos(self, code: str, use: str = "auto") -> dict[str, Path]:
+        """다시 만들 때 보낼 사진 {방향: 원본}. use = auto(정면+옆·뒤) | front(정면만) | 45(45도만)."""
+        a = self._furniture_asset(code)
+        found: dict[str, Path] = {}
+        for p in a.sources:
+            if p.stem in (*VIEW_ORDER, "45") and p.is_file():
+                found[p.stem] = p
+        if use == "auto":
+            found.pop("45", None)
+        elif use in found:
+            # Tripo 단일 사진 모드는 방향을 따지지 않으므로 45도 사진도 정면 자리에 보낸다
+            found = {"front": found[use]}
+        else:
+            found = {}
+        if "front" not in found:
+            what = {"auto": "정면", "front": "정면", "45": "45도"}[use]
+            raise GenerationError("ASSET-002", f"{code}에 {what} 사진이 없습니다.", code)
+        return found
+
+    def check_asset(self, code: str, use: str = "auto") -> tuple[dict[str, Path], list[Notice]]:
+        """다시 만들 때 보낼 사진 확인 (비용 없음)."""
+        a = self._furniture_asset(code)
+        return self.check_photos(
+            self.intake.root.parent / "photo-check" / code, self.source_photos(code, use), a.size_mm, code
+        )
 
     def _check_photo(self, path: Path, ref: str) -> Notice | None:
         with Image.open(path) as im:
@@ -465,8 +530,11 @@ class AssetGenerator:
             raise GenerationError("ASSET-002", f"{code}는 가구가 아닙니다.", code)
         return a
 
-    def regenerate(self, code: str, reason: str) -> GenResult:
-        """같은 사진으로 다시 만든다 (FR-11). 검수 대기·반려 상태만, 첫 생성 포함 4회까지."""
+    def regenerate(self, code: str, reason: str, use: str = "auto") -> GenResult:
+        """같은 사진으로 다시 만든다 (FR-11). 검수 대기·반려 상태만, 첫 생성 포함 4회까지.
+
+        배경 제거부터 다시 한다. use는 `source_photos` 참고.
+        """
         a = self._furniture_asset(code)
         gen = a.data.get("generation")
         if not gen:
@@ -484,11 +552,18 @@ class AssetGenerator:
                 f"{code}는 {self.max_attempts}번 만들어 더 만들 수 없습니다. '수작업 보완 필요' 목록에 넣었습니다.",
                 code,
             )
-        photos = {v: p for v in VIEW_ORDER if (p := a.folder / "source" / f"nobg_{v}.png").is_file()}
+        originals = self.source_photos(code, use)
         res = GenResult(None, code=code)
         with tempfile.TemporaryDirectory(prefix="i3d-gen-") as tmp:
             work = Path(tmp)
             before = len(attempts)
+            try:
+                photos = {
+                    v: self._prepare(p, v, a.size_mm, work, code, res.notices).path
+                    for v, p in originals.items()
+                }
+            except BackgroundError as e:
+                raise GenerationError("ASSET-011", e.message_ko, code) from e
             if attempts and attempts[-1]["result"] == "success":
                 attempts[-1].update(result="rejected", reject_reason=reason)
             try:
@@ -511,7 +586,7 @@ class AssetGenerator:
             self.library.update(
                 code,
                 {
-                    "generation": {**gen, "attempts": attempts},
+                    "generation": {**gen, "mode": choose_mode(list(photos)), "attempts": attempts},
                     "variants": variants or None,
                     "notes": _join_notes(
                         a.data.get("notes"),
@@ -519,7 +594,7 @@ class AssetGenerator:
                         [f"{_SHAPE_NOTE}: {shape.message_ko}"] if shape else [],
                     ),
                 },
-                {**made, "raw": raw},
+                {**made, "raw": raw, **{f"source/nobg_{v}.png": p for v, p in photos.items()}},
             )
         if a.status == "rejected":
             self.library.reopen(code)
@@ -550,6 +625,11 @@ class AssetGenerator:
         a = self._furniture_asset(code)
         m = re.search(rf"^{_TURN_NOTE}: (\d+)도", a.data.get("notes") or "", re.M)
         return self._refit(a, tuple(float(v) for v in size_mm), spin=0, turn=int(m.group(1)) if m else 0)
+
+    def rebuild_asset(self, code: str) -> Asset:
+        """받아 둔 Tripo 원본으로 렌더용·경량 모델과 썸네일을 다시 만든다. 비용 없음."""
+        a = self._furniture_asset(code)
+        return self.resize_asset(code, a.size_mm)
 
     def _refit(self, a: Asset, size: tuple[float, float, float], *, spin: int, turn: int) -> Asset:
         """원본(raw)이 있으면 원본부터, 없으면 지금 모델을 돌려 치수에 맞춘다."""

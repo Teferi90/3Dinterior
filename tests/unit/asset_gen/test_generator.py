@@ -368,7 +368,7 @@ def test_tripo_key_command(tmp_path: Path, monkeypatch, capsys) -> None:
     (tmp_path / ".env").write_text("WEBAPP_PASSWORD=x\nTRIPO_API_KEY=\n", encoding="utf-8-sig")
     monkeypatch.setenv("INTERIOR3D_HOME", str(tmp_path))
     monkeypatch.delenv("TRIPO_API_KEY", raising=False)
-    monkeypatch.setattr("getpass.getpass", lambda _: " tsk_secret \n")
+    monkeypatch.setattr(asset_cli, "read_secret", lambda _: " tsk_secret \n")
     seen: list[httpx.Request] = []
 
     def handler(req: httpx.Request) -> httpx.Response:

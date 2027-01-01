@@ -102,7 +102,11 @@ def validate_intake(
         if photos and None in views:
             out.append(
                 Problem(
-                    "photos", "사진마다 방향(정면·왼쪽·뒷면·오른쪽·45도)을 골라 주세요.", "ASSET-003", "warn"
+                    "photos",
+                    "사진마다 방향(정면·왼쪽·뒷면·오른쪽·45도)을 골라 주세요. "
+                    "엑셀로 접수할 때는 사진 파일 이름에 방향을 넣으면 됩니다 (예: 정면.jpg, 왼쪽.jpg).",
+                    "ASSET-003",
+                    "warn",
                 )
             )
         elif "front" not in views:
