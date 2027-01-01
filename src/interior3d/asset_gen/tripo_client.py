@@ -119,8 +119,11 @@ class TripoClient:
             "pbr": c["pbr"],
             "texture_quality": c["texture_quality"],
             "geometry_quality": c["geometry_quality"],
-            "face_limit": self._settings.get("asset_gen", "max_faces", 300000),
+            # 받은 뒤 이 PC에서 면을 줄이지 않아도 되게 한도보다 조금 적게 요청한다
+            "face_limit": int(self._settings.get("asset_gen", "max_faces", 300000) * 0.9),
         }
+        if c.get("upscale") and str(c["model"]).startswith("v3.5"):
+            payload["upscale"] = True
         if mode == "multiview_to_model":
             payload["inputs"] = [{v: images[v]} for v in VIEW_ORDER if v in images]
             path = "/generation/multiview-to-model"

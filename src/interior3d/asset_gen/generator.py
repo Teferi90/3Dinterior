@@ -162,6 +162,8 @@ class AssetGenerator:
             credits += t["credits_detailed_geometry"]
         if t["texture_quality"] == "detailed":
             credits += t["credits_hd_texture"]
+        elif t["texture_quality"] == "extreme":
+            credits += t["credits_8k_texture"]
         return round(credits * t["usd_per_credit"], 4)
 
     def estimate(self, intake_ids: Sequence[str] | None = None) -> list[Estimate]:
@@ -390,7 +392,8 @@ class AssetGenerator:
         self, src: Path, view: str, size: Sequence[float], work: Path, ref: str, notices: list[Notice]
     ) -> photo.Prepared:
         """보낼 사진 한 장. 배경 제거를 믿을 수 없어 원본을 쓰면 `ASSET-005`로 알린다."""
-        p = photo.prepare(src, work / f"nobg_{view}.png", view, size, self.remover)
+        remover = self.remover if self._g("background", "keep") == "auto" else None
+        p = photo.prepare(src, work / f"nobg_{view}.png", view, size, remover)
         if p.kept_original:
             notices.append(
                 Notice(

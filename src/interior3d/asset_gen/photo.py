@@ -26,7 +26,7 @@ class Prepared:
     """보낼 사진. kept_original이면 배경 제거를 믿을 수 없어 원본을 쓴 것."""
 
     path: Path
-    method: str  # transparent | plain | removed | original
+    method: str  # kept | transparent | plain | removed | original
     reason_ko: str | None = None
 
     @property
@@ -82,9 +82,9 @@ def weak_edge_ratio(img: Image.Image, cut: Image.Image) -> float:
 
 
 def prepare(
-    src: Path, dest: Path, view: str, size_mm: Sequence[float], remover: BackgroundRemover
+    src: Path, dest: Path, view: str, size_mm: Sequence[float], remover: BackgroundRemover | None
 ) -> Prepared:
-    """src를 Tripo에 보낼 PNG(dest)로 만든다."""
+    """src를 Tripo에 보낼 PNG(dest)로 만든다. remover가 없으면 배경을 그대로 둔다."""
     with Image.open(src) as im:
         img = ImageOps.exif_transpose(im)
         img.load()
@@ -96,6 +96,9 @@ def prepare(
             rgba.save(dest)
             return Prepared(dest, "transparent")
     rgb = img.convert("RGB")
+    if remover is None:
+        rgb.save(dest)
+        return Prepared(dest, "kept")
     if is_plain_background(rgb):
         rgb.save(dest)
         return Prepared(dest, "plain")

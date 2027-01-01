@@ -66,7 +66,7 @@ def test_at2_mode(world: World, photos: tuple[str, ...], mode: str, uploads: int
 def test_at3_task_states(world: World) -> None:
     """AT-3 진행→성공 저장, 실패면 ASSET-011 + 과금 0, 10분 초과면 시간 초과."""
     r = world.gen.generate([world.sofa()])[0]
-    assert r.ok and r.cost_usd == pytest.approx(0.55)
+    assert r.ok and r.cost_usd == pytest.approx(0.65)
     assert world.lib.get(r.code).file("raw").is_file()
     world.tripo.states = ["running", "failed"]
     iid = world.sofa()
@@ -80,7 +80,7 @@ def test_at3_task_states(world: World) -> None:
     sleeps = world.tripo.fake_clock.sleeps
     assert sleeps[0] == 3 and max(sleeps) == 15 and sleeps == sorted(sleeps) and sum(sleeps) <= 600
     # 끝을 확인하지 못한 작업은 과금됐을 수 있으므로 예상 비용을 남긴다
-    assert _ledger(world)[-1]["usd"] == pytest.approx(0.55)
+    assert _ledger(world)[-1]["usd"] == pytest.approx(0.65)
 
 
 def test_at4_budget(world: World) -> None:
@@ -223,7 +223,7 @@ def test_at10_dry_run(world: World, monkeypatch, capsys) -> None:
     world.sofa()
     world.intake.create({"kind": "paint", "name_ko": "흰색", "color_hex": "#FFFFFF"})
     assert main(["asset", "gen", "--all-pending", "--dry-run"]) == 0
-    assert "합계 $1.10 (3건" in capsys.readouterr().out
+    assert "합계 $1.30 (3건" in capsys.readouterr().out
     assert world.tripo.calls == [] and _ledger(world) == []
     assert main(["asset", "gen", "--all-pending"]) == 0 and world.tripo.created == 2
     assert main(["asset", "resize", "SOFA-A01", "2000x1000x900"]) == 0
@@ -317,6 +317,7 @@ def test_at13_no_api_key_leak(tmp_path: Path, caplog) -> None:
     post = next(r for r in seen if r.url.path == "/v3/generation/multiview-to-model")
     body = json.loads(post.content)
     assert body["inputs"] == [{"front": "t1"}, {"back": "t2"}] and body["model"].startswith("v3")
+    assert body["upscale"] is True and body["texture_quality"] == "detailed" and body["face_limit"] == 270000
     download = next(r for r in seen if r.url.host == "files.example.com")
     assert "Authorization" not in download.headers
     assert key not in caplog.text and key not in repr(s)

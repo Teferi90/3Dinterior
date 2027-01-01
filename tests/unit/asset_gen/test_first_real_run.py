@@ -90,6 +90,13 @@ def test_prepare_rejects_bad_cutout(tmp_path: Path) -> None:
         assert Image.open(bad.path).mode == "RGB" and Image.open(bad.path).size == (1200, 500)
 
 
+class Never:
+    """불리면 안 되는 배경 제거."""
+
+    def remove(self, src: Path, dest: Path) -> Path:
+        raise AssertionError("배경 제거를 불렀음")
+
+
 def test_prepare_keeps_plain_and_transparent(tmp_path: Path) -> None:
     """단색 배경이거나 이미 배경이 투명하면 배경 제거를 부르지 않는다."""
     im = Image.new("RGB", (1200, 500), (250, 250, 250))
@@ -97,8 +104,27 @@ def test_prepare_keeps_plain_and_transparent(tmp_path: Path) -> None:
     im.save(tmp_path / "plain.png")
     Image.new("RGBA", (1200, 500)).save(tmp_path / "clear.png")
     for name, method in (("plain", "plain"), ("clear", "transparent")):
-        p = photo.prepare(tmp_path / f"{name}.png", tmp_path / "o.png", "front", SOFA_MM, None)
+        p = photo.prepare(tmp_path / f"{name}.png", tmp_path / "o.png", "front", SOFA_MM, Never())
         assert p.method == method
+
+
+def test_photos_are_sent_untouched_by_default(world: World) -> None:
+    """기본은 배경을 지우지 않는다: 보낸 사진의 픽셀이 원본과 같다."""
+    src = _photo(world.home / "정면.png", (60, 60, 60), (200, 190, 180))
+    world.gen.remover = Cutter((500, 200, 600, 260))
+    data = {"kind": "furniture", "category": "sofa", "name_ko": "소파", "size_mm": list(SOFA_MM)}
+    sent, notices = world.gen.check_intake(world.intake.create(data, [src]))
+    assert not notices
+    assert (np.asarray(Image.open(sent["front"])) == np.asarray(Image.open(src))).all()
+
+
+def test_texture_cost(world: World) -> None:
+    """재질 품질별 1회 비용."""
+    costs = {}
+    for q in ("standard", "detailed", "extreme"):
+        world.settings["tripo"]["texture_quality"] = q
+        costs[q] = world.gen.unit_cost()
+    assert costs == {"standard": 0.55, "detailed": 0.65, "extreme": 0.75}
 
 
 def test_regenerate_choices_and_rebuild(world: World) -> None:
@@ -127,6 +153,7 @@ def test_cutout_warning_and_dry_run(world: World, monkeypatch, capsys) -> None:
     """비용을 쓰기 전에 보낼 사진과 ASSET-005를 보여 준다."""
     from interior3d.asset_gen import cli as asset_cli
 
+    world.settings["asset_gen"]["background"] = "auto"
     world.gen.remover = Cutter((500, 200, 600, 260))
     src = _photo(world.home / "정면.png", (60, 60, 60), (200, 190, 180))
     data = {"kind": "furniture", "category": "sofa", "name_ko": "소파", "size_mm": list(SOFA_MM)}
@@ -134,7 +161,7 @@ def test_cutout_warning_and_dry_run(world: World, monkeypatch, capsys) -> None:
     monkeypatch.setattr(asset_cli, "_gen", lambda: world.gen)
     assert main(["asset", "gen", "--all-pending", "--dry-run"]) == 0
     out = capsys.readouterr().out
-    assert "ASSET-005" in out and "정면 nobg_front.png" in out and "$0.55" in out
+    assert "ASSET-005" in out and "정면 nobg_front.png" in out and "$0.65" in out
     assert world.tripo.created == 0
     assert world.intake.pending()
 
