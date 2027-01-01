@@ -133,8 +133,8 @@ def test_regenerate_choices_and_rebuild(world: World) -> None:
     assert world.tripo.modes == ["multiview_to_model"]
     photos, _ = world.gen.check_asset(code)
     assert set(photos) == {"front", "left"} and world.tripo.created == 1
-    assert list(world.gen.source_photos(code, "45")) == ["front"]
-    assert world.gen.source_photos(code, "45")["front"].stem == "45"
+    assert list(world.gen.source_photos(code, "45")) == ["45"]
+    assert world.gen.source_photos(code, "45")["45"].stem == "45"
     assert world.gen.regenerate(code, "등받이 칸 수가 다름", "45").ok
     assert world.tripo.modes[-1] == "image_to_model"
     assert world.lib.get(code).data["generation"]["mode"] == "image_to_model"
@@ -206,3 +206,55 @@ def test_regen_45_same_conditions_as_platform(world: World, monkeypatch, capsys)
     assert str(raw) in out and raw.read_bytes() == world.tripo.glb and raw.name == "attempt-2.glb"
     assert main(["asset", "regen", code, "--reason", "x", "--dry-run", "--texture", "detailed"]) == 0
     assert "$0.65" in capsys.readouterr().out
+
+
+def test_45_photo_is_preferred(world: World) -> None:
+    """옆·뒷면이 없으면 45도 사진을 보내고, 미리 보기와 다시 만들기도 같은 사진을 고른다."""
+    iid = world.sofa(("정면.jpg", "45도.jpg"))
+    assert list(world.gen.check_intake(iid)[0]) == ["45"]
+    code = world.gen.generate([iid])[0].code
+    assert ("create", ("image_to_model", {"front": "token-nobg_45"})) in world.tripo.calls
+    assert list(world.gen.source_photos(code)) == ["45"]
+    assert list(world.gen.source_photos(code, "front")) == ["front"]
+
+
+def _l_sofa() -> list[trimesh.Trimesh]:
+    """앉는 면이 정면(-Y), 등받이(빨강)가 뒤(+Y)인 소파."""
+    out = []
+    for size, at, color in (
+        ((1000, 500, 300), (0, 0, 150), [60, 60, 200, 255]),
+        ((1000, 100, 500), (0, 200, 550), [200, 40, 40, 255]),
+    ):
+        m = trimesh.creation.box(extents=size)
+        m.apply_translation(at)
+        material = trimesh.visual.material.PBRMaterial(baseColorFactor=color)
+        m.visual = trimesh.visual.TextureVisuals(material=material)
+        out.append(m)
+    return out
+
+
+def test_front_check_page(world: World, monkeypatch, capsys) -> None:
+    """네 방향 중 앞면 그림에 적힌 각도로 돌리면 그 면이 정면이 된다."""
+    from interior3d.asset_gen import cli as asset_cli
+    from interior3d.asset_gen.front_check import front_views
+
+    def seat(img: Image.Image) -> int:  # 앉는 면(파랑)이 가장 넓게 보이는 쪽이 앞
+        a = np.asarray(img, dtype=int)
+        return int((a[..., 2] > a[..., 0] + 40).sum())
+
+    backwards = geometry.transform(_l_sofa(), geometry.rotation_z(180))
+    views = front_views(backwards)
+    assert list(views) == [0, 90, 180, 270] and max(views, key=lambda t: seat(views[t])) == 180
+
+    world.tripo.glb = geometry.save_glb(backwards, world.home / "b.glb").read_bytes()
+    monkeypatch.setattr(asset_cli, "_gen", lambda: world.gen)
+    world.sofa(("정면.jpg", "45도.jpg"))
+    assert main(["asset", "gen", "--all-pending"]) == 0
+    page = world.home / "data" / "photo-check" / "SOFA-A01" / "front.html"
+    assert str(page) in capsys.readouterr().out
+    text = page.read_text(encoding="utf-8")
+    assert text.count("<img") == 6 and "asset rotate SOFA-A01 180" in text
+    assert main(["asset", "rotate", "SOFA-A01", "180"]) == 0
+    views = front_views(geometry.load_zup(world.lib.get("SOFA-A01").file("model")))
+    assert max(views, key=lambda t: seat(views[t])) == 0
+    assert main(["asset", "front", "SOFA-A01"]) == 0 and world.tripo.created == 1

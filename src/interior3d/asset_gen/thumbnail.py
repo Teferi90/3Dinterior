@@ -28,10 +28,15 @@ def _surface(mesh: trimesh.Trimesh) -> tuple[np.ndarray, np.ndarray | None, np.n
     return base, np.asarray(image.convert("RGB"), dtype=float) / 255.0, np.asarray(uv)[mesh.faces]
 
 
-def render(meshes: list[trimesh.Trimesh], size: int = 512) -> Image.Image:
-    """Z 위 메시를 간단한 깊이 버퍼로 그린다."""
+def render(
+    meshes: list[trimesh.Trimesh],
+    size: int = 512,
+    azimuth: float = _AZIMUTH,
+    elevation: float = _ELEVATION,
+) -> Image.Image:
+    """Z 위 메시를 간단한 깊이 버퍼로 그린다. azimuth 0 = 정면(-Y)에서 본 모습, 각도는 도."""
     px = size * 2
-    az, el = np.radians(_AZIMUTH), np.radians(_ELEVATION)
+    az, el = np.radians(azimuth), np.radians(elevation)
     eye = np.array([np.sin(az) * np.cos(el), -np.cos(az) * np.cos(el), np.sin(el)])
     right = np.cross([0, 0, 1], eye)
     right /= np.linalg.norm(right)

@@ -56,7 +56,10 @@ def cutout_problem(cut: Image.Image, view: str, size_mm: Sequence[float]) -> str
     if (alpha > 0.5).sum() * sx * sy < 0.35 * w * h:
         return "군데군데만 남았습니다"
     width, depth, height = (float(v) for v in size_mm)
-    across, along = (width, depth) if view in ("front", "back") else (depth, width)
+    if view == "45":
+        across = along = (width + depth) * 0.75
+    else:
+        across, along = (width, depth) if view in ("front", "back") else (depth, width)
     # 정면에서 살짝 내려다본 사진까지 허용: 높이에 깊이가 더해져 보인다
     low, high = across / (height + 0.9 * along) / 1.35, across / height * 1.35
     if not low <= w / h <= high:

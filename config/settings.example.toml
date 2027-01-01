@@ -98,7 +98,7 @@ credits_base = 40            # 재질 포함 1회
 credits_detailed_geometry = 15
 credits_hd_texture = 10      # texture_quality = "detailed"일 때
 credits_8k_texture = 20      # texture_quality = "extreme"일 때
-front_axis = "+x"            # Tripo 결과(glTF, Y 위)에서 정면이 향하는 축. 첫 실제 생성 때 확인해 맞춤
+front_axis = "+x"            # Tripo 결과(glTF, Y 위)에서 정면이 향하는 축. 정면 사진 1장 결과로 확인함 (2027-01-01)
 poll_start_s = 3
 poll_max_s = 15
 timeout_s = 600
