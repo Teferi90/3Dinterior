@@ -296,13 +296,15 @@ interior3d library list
 
 준비물은 글로벌 사이트(https://developers.tripo3d.ai)에서 만든 Tripo 계정의 API 키와 충전한 잔액, 제품 사진입니다. 중국 사이트(.com)에서 만든 키는 쓸 수 없습니다.
 
+사진이 2장 이상이면 파일 이름에 방향을 넣습니다: `정면.jpg`, `왼쪽.jpg`, `뒷면.jpg`, `오른쪽.jpg`, `45도.jpg`.
+
 1. 필요한 프로그램을 더 설치합니다 (한 번만).
 
    ```powershell
    pip install -e ".[dev,gen]"
    ```
 
-2. 키를 넣습니다. 아래 명령을 치고 **키를 붙여 넣은 뒤 Enter**를 누릅니다. 화면에는 키가 보이지 않는 것이 정상입니다. 키는 이 PC의 `.env` 파일에만 저장되고, 바로 이어서 잔액이 나오면 연결된 것입니다. 여기까지는 무료입니다.
+2. 키를 넣습니다. 아래 명령을 치고 **키를 붙여 넣은 뒤 Enter**를 누릅니다. 화면에 키 대신 `*`가 나오는 것이 정상입니다. 키는 이 PC의 `.env` 파일에만 저장되고, 바로 이어서 잔액이 나오면 연결된 것입니다. 여기까지는 무료입니다.
 
    ```powershell
    interior3d asset tripo-key
@@ -315,7 +317,7 @@ interior3d library list
    interior3d asset excel-template "$HOME\Documents\3d-test\등록.xlsx"
    ```
 
-4. 접수하고 예상 비용을 봅니다 (무료).
+4. 접수하고 예상 비용과 보낼 사진을 봅니다 (무료). 화면에 나온 폴더를 열어 **제품 전체가 보이는지** 확인합니다.
 
    ```powershell
    interior3d asset intake-excel "$HOME\Documents\3d-test\등록.xlsx" --photos "$HOME\Documents\3d-test\사진" --commit

@@ -24,9 +24,10 @@ class BackgroundRemover(Protocol):
 
 
 class RembgRemover:
-    """rembg(CPU). 처음 쓸 때 모델 파일(약 170MB)을 내려받는다."""
+    """rembg(CPU). 처음 쓸 때 모델 파일(약 220MB)을 내려받는다."""
 
-    def __init__(self) -> None:
+    def __init__(self, model: str = "birefnet-general-lite") -> None:
+        self.model = model
         self._session: Any = None
 
     def remove(self, src: Path, dest: Path) -> Path:
@@ -46,7 +47,7 @@ class RembgRemover:
             ) from e
         try:
             if self._session is None:
-                self._session = rembg.new_session("u2net")
+                self._session = rembg.new_session(self.model)
             rembg.remove(img.convert("RGB"), session=self._session).save(dest)
         except Exception as e:  # 모델 내려받기 실패, 메모리 부족 등
             raise BackgroundError(f"사진 배경을 지우지 못했습니다: {src.name} ({type(e).__name__})") from e

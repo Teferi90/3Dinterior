@@ -90,12 +90,14 @@ base_url = "https://openapi.tripo3d.ai/v3"  # 글로벌 사이트. 중국 사이
 model = "v3.5-20261108"
 texture = true
 pbr = true
-texture_quality = "standard"
+texture_quality = "standard"   # standard | detailed(HD, +$0.10) | extreme(8K, +$0.20)
 geometry_quality = "detailed"
+upscale = false              # true = 작은 사진을 키워서 씀 (추가 요금 없음, v3.5만 지원)
 usd_per_credit = 0.01        # 장부 환산용
 credits_base = 40            # 재질 포함 1회
 credits_detailed_geometry = 15
 credits_hd_texture = 10      # texture_quality = "detailed"일 때
+credits_8k_texture = 20      # texture_quality = "extreme"일 때
 front_axis = "+x"            # Tripo 결과(glTF, Y 위)에서 정면이 향하는 축. 첫 실제 생성 때 확인해 맞춤
 poll_start_s = 3
 poll_max_s = 15
@@ -103,6 +105,8 @@ timeout_s = 600
 
 [asset_gen]
 min_photo_px = 1000          # 긴 변이 이보다 작으면 ASSET-001
+background = "keep"          # keep = 사진 그대로 보냄, auto = 이 PC에서 배경을 지우고 이상하면 원본 (rembg 필요)
+background_model = "birefnet-general-lite"  # 배경 제거 모델 (rembg). u2net·isnet은 밝은 소파에서 방석만 남김
 min_finish_px = 500          # 마감재 사진 짧은 변이 이보다 작으면 ASSET-040
 max_faces = 300000
 lowpoly_faces = 20000

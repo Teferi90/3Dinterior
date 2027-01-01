@@ -317,6 +317,7 @@ def test_at13_no_api_key_leak(tmp_path: Path, caplog) -> None:
     post = next(r for r in seen if r.url.path == "/v3/generation/multiview-to-model")
     body = json.loads(post.content)
     assert body["inputs"] == [{"front": "t1"}, {"back": "t2"}] and body["model"].startswith("v3")
+    assert "upscale" not in body and body["texture_quality"] == "standard" and body["face_limit"] == 270000
     download = next(r for r in seen if r.url.host == "files.example.com")
     assert "Authorization" not in download.headers
     assert key not in caplog.text and key not in repr(s)
@@ -368,7 +369,7 @@ def test_tripo_key_command(tmp_path: Path, monkeypatch, capsys) -> None:
     (tmp_path / ".env").write_text("WEBAPP_PASSWORD=x\nTRIPO_API_KEY=\n", encoding="utf-8-sig")
     monkeypatch.setenv("INTERIOR3D_HOME", str(tmp_path))
     monkeypatch.delenv("TRIPO_API_KEY", raising=False)
-    monkeypatch.setattr("getpass.getpass", lambda _: " tsk_secret \n")
+    monkeypatch.setattr(asset_cli, "read_secret", lambda _: " tsk_secret \n")
     seen: list[httpx.Request] = []
 
     def handler(req: httpx.Request) -> httpx.Response:
