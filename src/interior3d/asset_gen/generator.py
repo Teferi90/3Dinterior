@@ -14,7 +14,7 @@ from typing import Any
 import trimesh
 from PIL import Image, ImageOps
 
-from interior3d.asset_gen import finish_material, geometry, photo
+from interior3d.asset_gen import finish_material, front_check, geometry, photo
 from interior3d.asset_gen.background import BackgroundError, BackgroundRemover, RembgRemover
 from interior3d.asset_gen.intake import IntakeStore, Problem, blocking
 from interior3d.asset_gen.thumbnail import write_thumbnail
@@ -34,7 +34,8 @@ APPLIES_TO = {
     "tile": ["floor", "wall"],
     "film": ["cabinet", "countertop"],
 }
-VIEW_KO = {"front": "정면", "left": "왼쪽", "back": "뒷면", "right": "오른쪽"}
+VIEW_KO = {"front": "정면", "left": "왼쪽", "back": "뒷면", "right": "오른쪽", "45": "45도"}
+_SIDES = ("left", "back", "right")
 _TURN_NOTE = "회전 보정"
 _SHAPE_NOTE = "ASSET-020"
 
@@ -77,7 +78,21 @@ def _now() -> datetime:
 
 def choose_mode(views: Sequence[str | None]) -> str:
     """정면 + 옆·뒷면이 있으면 다중 사진, 아니면 단일 사진 (FR-3). 45도 사진은 세지 않는다."""
-    return "multiview_to_model" if {"left", "back", "right"} & set(views) else "image_to_model"
+    return "multiview_to_model" if set(_SIDES) & set(views) else "image_to_model"
+
+
+def pick_photos(photos: Mapping[str, Path], use: str = "auto") -> dict[str, Path]:
+    """Tripo에 보낼 사진을 고른다 (FR-3). 없으면 빈 dict.
+
+    auto: 옆·뒷면이 있으면 정면과 함께 여러 장, 없으면 45도 사진 1장, 45도도 없으면 정면 1장.
+    front·45: 그 사진 1장만.
+    """
+    if use != "auto":
+        return {use: photos[use]} if use in photos else {}
+    if "front" in photos and any(v in photos for v in _SIDES):
+        return {v: photos[v] for v in VIEW_ORDER if v in photos}
+    one = next((v for v in ("45", "front") if v in photos), None)
+    return {one: photos[one]} if one else {}
 
 
 def variant_ids(variants: Sequence[dict[str, Any]], slot: str | None) -> list[dict[str, Any]]:
@@ -243,7 +258,6 @@ class AssetGenerator:
     ) -> Path:
         """Tripo 한 번 호출. 시도 기록을 `attempts`에 더하고 원본 GLB 경로를 돌려준다."""
         mode = choose_mode(list(photos))
-        views = [v for v in VIEW_ORDER if v in photos] if mode == "multiview_to_model" else ["front"]
         try:
             hold = self.guard.reserve("tripo", self.unit_cost(), note=note)
         except BudgetExceeded as e:
@@ -262,7 +276,9 @@ class AssetGenerator:
 
         spent: float | None = None
         try:
-            tokens = {v: self.tripo.upload(photos[v]) for v in views}
+            # 단일 사진은 방향을 따지지 않으므로 45도 사진도 정면 자리에 보낸다
+            slots = photos if mode == "multiview_to_model" else {"front": next(iter(photos.values()))}
+            tokens = {v: self.tripo.upload(p) for v, p in slots.items()}
             task_id = self.tripo.create_task(mode, tokens)
             done = self.tripo.wait(task_id)
             rate = float(self.settings["tripo"]["usd_per_credit"])
@@ -329,7 +345,7 @@ class AssetGenerator:
         with tempfile.TemporaryDirectory(prefix="i3d-gen-") as tmp:
             work = Path(tmp)
             files: dict[str, Path] = {}
-            nobg: dict[str, Path] = {}
+            originals: dict[str, Path] = {}
             n45 = 0
             for p in data["photos"]:
                 src, view = folder / p["file"], p["view"]
@@ -341,9 +357,12 @@ class AssetGenerator:
                     n45 += 1
                     name = "45" if n45 == 1 else f"45-{n45}"
                 files[f"source/{name}{src.suffix.lower()}"] = src
-                if view in VIEW_ORDER:
-                    nobg[view] = self._prepare(src, view, size, work, iid, res.notices).path
-                    files[f"source/nobg_{view}.png"] = nobg[view]
+                originals.setdefault(view, src)
+            nobg = {
+                v: self._prepare(p, v, size, work, iid, res.notices).path
+                for v, p in pick_photos(originals).items()
+            }
+            files |= {f"source/nobg_{v}.png": p for v, p in nobg.items()}
             try:
                 raw = self._call_tripo(nobg, work, attempts, f"{iid} {data['name_ko']}", res)
                 made, fit = self._try_models(raw, size, work, iid)
@@ -413,36 +432,26 @@ class AssetGenerator:
         for old in folder.glob("nobg_*.png"):
             old.unlink()
         notices: list[Notice] = []
-        out = {
-            v: self._prepare(photos[v], v, size, folder, ref, notices).path for v in VIEW_ORDER if v in photos
-        }
+        out = {v: self._prepare(p, v, size, folder, ref, notices).path for v, p in photos.items()}
         return out, notices
 
     def check_intake(self, intake_id: str) -> tuple[dict[str, Path], list[Notice]]:
         """접수한 가구의 보낼 사진 확인."""
         d = self.intake.load(intake_id)
         folder = self.intake.folder(intake_id)
-        photos = {p["view"]: folder / p["file"] for p in d["photos"]}
+        found: dict[str, Path] = {}
+        for p in d["photos"]:
+            found.setdefault(p["view"], folder / p["file"])
         return self.check_photos(
-            self.intake.root.parent / "photo-check" / intake_id, photos, d["size_mm"], intake_id
+            self.intake.root.parent / "photo-check" / intake_id, pick_photos(found), d["size_mm"], intake_id
         )
 
     def source_photos(self, code: str, use: str = "auto") -> dict[str, Path]:
-        """다시 만들 때 보낼 사진 {방향: 원본}. use = auto(정면+옆·뒤) | front(정면만) | 45(45도만)."""
+        """다시 만들 때 보낼 사진 {방향: 원본}. use = auto | front | 45 (`pick_photos` 참고)."""
         a = self._furniture_asset(code)
-        found: dict[str, Path] = {}
-        for p in a.sources:
-            if p.stem in (*VIEW_ORDER, "45") and p.is_file():
-                found[p.stem] = p
-        if use == "auto":
-            found.pop("45", None)
-        elif use in found:
-            # Tripo 단일 사진 모드는 방향을 따지지 않으므로 45도 사진도 정면 자리에 보낸다
-            found = {"front": found[use]}
-        else:
-            found = {}
-        if "front" not in found:
-            what = {"auto": "정면", "front": "정면", "45": "45도"}[use]
+        found = pick_photos({p.stem: p for p in a.sources if p.stem in VIEW_KO and p.is_file()}, use)
+        if not found:
+            what = "45도" if use == "45" else "정면"
             raise GenerationError("ASSET-002", f"{code}에 {what} 사진이 없습니다.", code)
         return found
 
@@ -452,6 +461,14 @@ class AssetGenerator:
         return self.check_photos(
             self.intake.root.parent / "photo-check" / code, self.source_photos(code, use), a.size_mm, code
         )
+
+    def front_check(self, code: str) -> Path:
+        """3D의 네 방향을 제품 사진과 나란히 놓은 확인 화면(HTML)을 만든다 (FR-7). 비용 없음."""
+        a = self._furniture_asset(code)
+        photos = {p.stem: p for p in a.sources if p.stem in VIEW_KO and p.is_file()}
+        meshes = geometry.load_zup(a.file("model_lowpoly") or a.file("model"))
+        out = self.intake.root.parent / "photo-check" / code / "front.html"
+        return front_check.write_page(out, code, a.data["name_ko"], photos, meshes)
 
     def _check_photo(self, path: Path, ref: str) -> Notice | None:
         with Image.open(path) as im:

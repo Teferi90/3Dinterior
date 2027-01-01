@@ -53,14 +53,17 @@ def test_at1_bad_intake_skipped(world: World) -> None:
     ],
 )
 def test_at2_mode(world: World, photos: tuple[str, ...], mode: str, uploads: int) -> None:
-    """AT-2 사진 구성별 모드. 45도 사진은 보내지 않고 검수용으로만 보관."""
+    """AT-2 사진 구성별 모드. 옆·뒷면이 없으면 45도 사진 1장을 정면 자리에 보낸다."""
     r = world.gen.generate([world.sofa(photos)])[0]
     assert world.tripo.modes == [mode]
     assert sum(k == "upload" for k, _ in world.tripo.calls) == uploads
     a = world.lib.get(r.code)
     assert a.data["generation"]["mode"] == mode
     names = {p.name for p in a.sources}
-    assert "nobg_front.png" in names and ("45.jpg" in names) == ("45도.jpg" in photos)
+    sent = "45" if "45도.jpg" in photos else "front"
+    assert f"nobg_{sent}.png" in names and "front.jpg" in names
+    assert ("45.jpg" in names) == ("45도.jpg" in photos)
+    assert ("upload", f"nobg_{sent}.png") in world.tripo.calls
 
 
 def test_at3_task_states(world: World) -> None:

@@ -14,7 +14,7 @@ from interior3d.asset_gen.secret_input import read_secret
 from interior3d.asset_gen.tripo_client import TripoClient, TripoError
 from interior3d.common.settings import get_settings, write_dotenv
 from interior3d.common.warnings import Notice
-from interior3d.library import Library, LibraryError
+from interior3d.library import LibraryError
 
 
 def _gen() -> AssetGenerator:
@@ -28,7 +28,16 @@ def _sizes(text: str) -> list[float]:
         raise argparse.ArgumentTypeError("치수는 2200x950x820 처럼 적어 주세요") from None
 
 
-def _report(results: list[GenResult], library: Library | None = None) -> int:
+def _show_front(g: AssetGenerator, code: str) -> None:
+    """정면 확인 화면 위치. 화면을 못 만들어도 이미 끝난 생성·회전은 성공으로 둔다."""
+    try:
+        print(f"  정면 방향 확인: {g.front_check(code)}")
+    except (OSError, ValueError) as e:
+        print(f"  정면 확인 화면은 만들지 못했습니다 ({e}). interior3d asset front {code} 로 다시 해 주세요.")
+
+
+def _report(results: list[GenResult], gen: AssetGenerator | None = None) -> int:
+    library = gen.library if gen is not None else None
     for r in results:
         head = r.intake_id or r.code
         print(f"{head}: " + (f"검수 대기로 등록 → {r.code}" if r.ok else "실패"))
@@ -37,6 +46,8 @@ def _report(results: list[GenResult], library: Library | None = None) -> int:
         if r.ok and r.code and library is not None and (a := library.get(r.code)).file("raw"):
             print(f"  Tripo가 준 원본: {a.file('raw')}")
             print(f"  정리한 모델: {a.file('model')}")
+            if gen is not None:
+                _show_front(gen, r.code)
     print(
         f"모두 {len(results)}건, 성공 {sum(r.ok for r in results)}건, 비용 ${sum(r.cost_usd for r in results):.2f}"
     )
@@ -112,7 +123,7 @@ def _generate(a: argparse.Namespace) -> int:
                 _show_check(*g.check_intake(e.intake_id))
         print(f"예상 비용 합계 ${sum(e.usd for e in rows):.2f} ({len(rows)}건, 실제 호출 없음)")
         return 0
-    return _report(g.generate(ids), g.library)
+    return _report(g.generate(ids), g)
 
 
 def _tripo_check(a: argparse.Namespace) -> int:
@@ -140,7 +151,7 @@ def _regen(a: argparse.Namespace) -> int:
         _show_check(photos, notices)
         print(f"예상 비용 ${g.unit_cost():.2f} (실제 호출 없음)")
         return 0
-    return _report([g.regenerate(a.code, a.reason, a.use)], g.library)
+    return _report([g.regenerate(a.code, a.reason, a.use)], g)
 
 
 def _rebuild(a: argparse.Namespace) -> int:
@@ -149,9 +160,17 @@ def _rebuild(a: argparse.Namespace) -> int:
     return 0
 
 
+def _front(a: argparse.Namespace) -> int:
+    print(f"정면 방향 확인 화면: {_gen().front_check(a.code)}")
+    print("이 파일을 열어 사진과 같은 쪽을 보는 그림을 찾아 주세요 (비용 없음).")
+    return 0
+
+
 def _rotate(a: argparse.Namespace) -> int:
-    _gen().rotate_asset(a.code, a.degrees)
+    g = _gen()
+    g.rotate_asset(a.code, a.degrees)
     print(f"{a.code}를 {a.degrees}도 돌렸습니다.")
+    _show_front(g, a.code)
     return 0
 
 
@@ -240,11 +259,12 @@ def register(sub: argparse._SubParsersAction) -> None:
         "--use",
         choices=["auto", "front", "45"],
         default="auto",
-        help="보낼 사진: auto=정면+옆·뒷면, front=정면만, 45=45도 사진만",
+        help="보낼 사진: auto=옆·뒷면이 있으면 여러 장, 없으면 45도 1장, 그것도 없으면 정면 1장. front=정면만, 45=45도만",
     )
     sp.add_argument("--dry-run", action="store_true", help="호출 없이 보낼 사진과 비용만 확인")
     _add_texture(sp)
     add("rebuild", _rebuild, "받아 둔 3D 원본으로 모델·썸네일 다시 만들기 (비용 없음)").add_argument("code")
+    add("front", _front, "3D의 정면이 맞는지 사진과 비교하는 화면 만들기 (비용 없음)").add_argument("code")
     sp = add("rotate", _rotate, "정면 방향 돌리기 (비용 없음)")
     sp.add_argument("code")
     sp.add_argument("degrees", type=int, choices=[90, 180, 270])
