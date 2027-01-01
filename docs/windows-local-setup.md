@@ -292,7 +292,7 @@ interior3d library list
 
 그다음 5-3의 assemble 명령을 다시 실행합니다. 등록한 파일은 `3dinterior\data\library\` 에 쌓입니다.
 
-### 5-6. 사진으로 3D 가구 만들기 (선택, 가구 1개에 약 $0.65)
+### 5-6. 사진으로 3D 가구 만들기 (선택, 가구 1개에 약 $0.55)
 
 준비물은 글로벌 사이트(https://developers.tripo3d.ai)에서 만든 Tripo 계정의 API 키와 충전한 잔액, 제품 사진입니다. 중국 사이트(.com)에서 만든 키는 쓸 수 없습니다.
 

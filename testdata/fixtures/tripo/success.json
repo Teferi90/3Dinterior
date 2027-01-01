@@ -4,7 +4,7 @@
   "status": "success",
   "progress": 100,
   "output": { "model_url": "https://files.example.com/task-0001.glb", "rendered_image_url": "https://files.example.com/task-0001.png" },
-  "credits_consumed": 65,
+  "credits_consumed": 55,
   "cost_amount": "3.85",
   "currency": "CNY",
   "files_expired": false

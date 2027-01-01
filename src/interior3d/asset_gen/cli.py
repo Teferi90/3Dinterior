@@ -14,7 +14,7 @@ from interior3d.asset_gen.secret_input import read_secret
 from interior3d.asset_gen.tripo_client import TripoClient, TripoError
 from interior3d.common.settings import get_settings, write_dotenv
 from interior3d.common.warnings import Notice
-from interior3d.library import LibraryError
+from interior3d.library import Library, LibraryError
 
 
 def _gen() -> AssetGenerator:
@@ -28,12 +28,15 @@ def _sizes(text: str) -> list[float]:
         raise argparse.ArgumentTypeError("치수는 2200x950x820 처럼 적어 주세요") from None
 
 
-def _report(results: list[GenResult]) -> int:
+def _report(results: list[GenResult], library: Library | None = None) -> int:
     for r in results:
         head = r.intake_id or r.code
         print(f"{head}: " + (f"검수 대기로 등록 → {r.code}" if r.ok else "실패"))
         for n in r.notices:
             print(f"  [{n.code}] {n.message_ko}")
+        if r.ok and r.code and library is not None and (a := library.get(r.code)).file("raw"):
+            print(f"  Tripo가 준 원본: {a.file('raw')}")
+            print(f"  정리한 모델: {a.file('model')}")
     print(
         f"모두 {len(results)}건, 성공 {sum(r.ok for r in results)}건, 비용 ${sum(r.cost_usd for r in results):.2f}"
     )
@@ -78,11 +81,26 @@ def _show_check(photos: dict[str, Path], notices: list[Notice]) -> None:
     )
 
 
+def _texture(g: AssetGenerator, a: argparse.Namespace) -> None:
+    """이번 실행에만 쓸 재질 품질."""
+    if a.texture:
+        g.settings["tripo"]["texture_quality"] = a.texture
+
+
+def _add_texture(sp: argparse.ArgumentParser) -> None:
+    sp.add_argument(
+        "--texture",
+        choices=["standard", "detailed", "extreme"],
+        help="재질 품질: standard=보통, detailed=HD(+$0.10), extreme=8K(+$0.20)",
+    )
+
+
 def _generate(a: argparse.Namespace) -> int:
     g = _gen()
     if not a.intake and not a.all_pending:
         print("--intake 접수번호 또는 --all-pending을 넣어 주세요.")
         return 2
+    _texture(g, a)
     ids = a.intake or g.intake.pending()
     if a.dry_run:
         rows = g.estimate(ids)
@@ -94,7 +112,7 @@ def _generate(a: argparse.Namespace) -> int:
                 _show_check(*g.check_intake(e.intake_id))
         print(f"예상 비용 합계 ${sum(e.usd for e in rows):.2f} ({len(rows)}건, 실제 호출 없음)")
         return 0
-    return _report(g.generate(ids))
+    return _report(g.generate(ids), g.library)
 
 
 def _tripo_check(a: argparse.Namespace) -> int:
@@ -116,12 +134,13 @@ def _tripo_key(a: argparse.Namespace) -> int:
 
 def _regen(a: argparse.Namespace) -> int:
     g = _gen()
+    _texture(g, a)
     if a.dry_run:
         photos, notices = g.check_asset(a.code, a.use)
         _show_check(photos, notices)
         print(f"예상 비용 ${g.unit_cost():.2f} (실제 호출 없음)")
         return 0
-    return _report([g.regenerate(a.code, a.reason, a.use)])
+    return _report([g.regenerate(a.code, a.reason, a.use)], g.library)
 
 
 def _rebuild(a: argparse.Namespace) -> int:
@@ -212,7 +231,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     sp = add("gen", _generate, "접수한 에셋 만들기 (가구는 Tripo 비용이 듦)")
     sp.add_argument("--intake", nargs="+", metavar="ID")
     sp.add_argument("--all-pending", action="store_true")
-    sp.add_argument("--dry-run", action="store_true", help="호출 없이 예상 비용만")
+    sp.add_argument("--dry-run", action="store_true", help="호출 없이 예상 비용과 보낼 사진만")
+    _add_texture(sp)
     sp = add("regen", _regen, "가구 다시 만들기 (Tripo 비용이 듦)")
     sp.add_argument("code")
     sp.add_argument("--reason", required=True)
@@ -223,6 +243,7 @@ def register(sub: argparse._SubParsersAction) -> None:
         help="보낼 사진: auto=정면+옆·뒷면, front=정면만, 45=45도 사진만",
     )
     sp.add_argument("--dry-run", action="store_true", help="호출 없이 보낼 사진과 비용만 확인")
+    _add_texture(sp)
     add("rebuild", _rebuild, "받아 둔 3D 원본으로 모델·썸네일 다시 만들기 (비용 없음)").add_argument("code")
     sp = add("rotate", _rotate, "정면 방향 돌리기 (비용 없음)")
     sp.add_argument("code")

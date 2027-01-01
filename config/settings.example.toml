@@ -90,9 +90,9 @@ base_url = "https://openapi.tripo3d.ai/v3"  # 글로벌 사이트. 중국 사이
 model = "v3.5-20261108"
 texture = true
 pbr = true
-texture_quality = "detailed"   # standard | detailed(HD) | extreme(8K). 직물 결은 HD부터 살아난다
+texture_quality = "standard"   # standard | detailed(HD, +$0.10) | extreme(8K, +$0.20)
 geometry_quality = "detailed"
-upscale = true               # 작은 사진을 키워서 씀 (추가 요금 없음, v3.5만 지원)
+upscale = false              # true = 작은 사진을 키워서 씀 (추가 요금 없음, v3.5만 지원)
 usd_per_credit = 0.01        # 장부 환산용
 credits_base = 40            # 재질 포함 1회
 credits_detailed_geometry = 15

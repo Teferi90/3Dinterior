@@ -161,7 +161,7 @@ def test_cutout_warning_and_dry_run(world: World, monkeypatch, capsys) -> None:
     monkeypatch.setattr(asset_cli, "_gen", lambda: world.gen)
     assert main(["asset", "gen", "--all-pending", "--dry-run"]) == 0
     out = capsys.readouterr().out
-    assert "ASSET-005" in out and "정면 nobg_front.png" in out and "$0.65" in out
+    assert "ASSET-005" in out and "정면 nobg_front.png" in out and "$0.55" in out
     assert world.tripo.created == 0
     assert world.intake.pending()
 
@@ -183,3 +183,26 @@ def test_dotenv_rejects_control_characters(tmp_path: Path) -> None:
     get_settings.cache_clear()
     with pytest.raises(ValueError, match="보이지 않는"):
         write_dotenv(tmp_path / ".env", "TRIPO_API_KEY", "\x16")
+
+
+def test_regen_45_same_conditions_as_platform(world: World, monkeypatch, capsys) -> None:
+    """45도 사진 1장을 그대로, 보통 재질로 보낸다. 끝나면 Tripo 원본 위치를 알려 주고 HD는 선택."""
+    from interior3d.asset_gen import cli as asset_cli
+
+    front = _photo(world.home / "정면.png", (60, 60, 60), (200, 190, 180))
+    angled = _photo(world.home / "45도.png", (90, 60, 60), (180, 190, 200))
+    data = {"kind": "furniture", "category": "sofa", "name_ko": "소파", "size_mm": list(SOFA_MM)}
+    code = world.gen.generate([world.intake.create(data, [front, angled])])[0].code
+    monkeypatch.setattr(asset_cli, "_gen", lambda: world.gen)
+    sent: list[np.ndarray] = []
+    upload = world.tripo.upload
+    monkeypatch.setattr(
+        world.tripo, "upload", lambda p: (sent.append(np.asarray(Image.open(p))), upload(p))[1]
+    )
+    assert main(["asset", "regen", code, "--reason", "비교", "--use", "45"]) == 0
+    assert len(sent) == 1 and (sent[0] == np.asarray(Image.open(angled))).all()
+    out = capsys.readouterr().out
+    raw = world.lib.get(code).file("raw")
+    assert str(raw) in out and raw.read_bytes() == world.tripo.glb and raw.name == "attempt-2.glb"
+    assert main(["asset", "regen", code, "--reason", "x", "--dry-run", "--texture", "detailed"]) == 0
+    assert "$0.65" in capsys.readouterr().out
