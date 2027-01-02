@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 
 import pytest
+from shapely.geometry import Polygon
 
 from interior3d.scene_builder import runner
 from interior3d.scene_builder.plan import PlanError, build_plan, camera_transform
@@ -161,7 +162,8 @@ def test_parsed_synthetic_scene_plans() -> None:
     scene = parse_drawing([dxf], settings, layer_map, project_id="test").scene.to_dict()
     plan = build_plan(scene)
     assert {x.name for x in plan.meshes} >= {w["id"] for w in scene["walls"]}
-    assert len(plan.lights) == len(scene["lights"])
+    lamps = [x for x in plan.lights if x.name.startswith("L-")]
+    assert len(lamps) == len(scene["lights"])
     zs = {
         round(plan.mesh("R-001_ceiling").verts[i][2], 3) for f in plan.mesh("R-001_ceiling").faces for i in f
     }
@@ -281,3 +283,85 @@ def test_at18_overlap() -> None:
     assert _furnished([box(1000, 1000), lifted]) == []
     assert _furnished([box(1500, 1500), box(1500, 1500, (30, 600, 700), "액자")]) == ["F-001"]
     assert _furnished([box(2000, 2000, (2000, 200, 700)), box(2000, 2000, (2000, 200, 700), rotation=90)])
+
+
+def test_lighting_presets_plan() -> None:
+    """FR-19 프리셋마다 해 1 + 바깥 창 + 실 조명. 해는 가장 큰 바깥 창으로 들어온다."""
+    scene = _example("02-living-kitchen.json")
+    windows = [o for o in scene["openings"] if o["type"] == "window"]
+    seen = set()
+    for preset in ("day", "evening", "warm", "cool"):
+        scene["render"]["lighting_preset"] = preset
+        plan = build_plan(scene)
+        assert len(plan.lights) == 1 + len(windows) + len(scene["rooms"])
+        seen.add(json.dumps(plan.lighting, sort_keys=True))
+        sun = plan.lights[0]
+        heading = math.radians(90 + sun.rotation[2])  # 햇빛이 나아가는 방향
+        # 가장 큰 창 WIN-001은 위쪽(+Y) 바깥벽에 있으므로 햇빛은 아래(-Y)로 들어온다
+        assert sun.kind == "sun" and math.sin(heading) < -0.3
+    assert len(seen) == 4
+
+
+def test_interior_window_has_no_daylight() -> None:
+    """실과 실 사이의 창(거실↔발코니)에는 햇빛 광원을 두지 않음."""
+    scene = _example("02-living-kitchen.json")
+    win = next(o for o in scene["openings"] if o["id"] == "WIN-001")
+    x, y = win["center"]
+    balcony = dict(scene["rooms"][0], id="R-003", name="발코니", ceiling_zones=[])
+    balcony["outline"] = [
+        [x - 1500, y + 120],
+        [x + 1500, y + 120],
+        [x + 1500, y + 1400],
+        [x - 1500, y + 1400],
+    ]
+    scene["rooms"].append(balcony)
+    names = {light.name for light in build_plan(scene).lights}
+    assert "WIN-001_light" not in names and "WIN-002_light" in names
+
+
+def test_scene021_camera_position() -> None:
+    """SCENE-021 벽 안·실 밖 시점 경고, 정상 시점은 경고 없음."""
+    scene = _example("02-living-kitchen.json")
+    assert not [w for w in build_plan(scene).warnings if w["code"] == "SCENE-021"]
+    wall = scene["walls"][0]["outline"]
+    scene["cameras"][0]["position"][:2] = [sum(p[i] for p in wall) / len(wall) for i in (0, 1)]
+    scene["cameras"][1]["position"][:2] = [-9000, -9000]
+    found = [w for w in build_plan(scene).warnings if w["code"] == "SCENE-021"]
+    assert [w["ref"] for w in found] == ["CAM-01", "CAM-02"]
+    assert "벽 안" in found[0]["message_ko"] and "실 밖" in found[1]["message_ko"]
+
+
+def test_rooms_without_lamps_get_default_light() -> None:
+    """FR-15c 도면 조명이 있는 실은 최소 밝기까지 올리고, 없는 실에는 기본 광원을 둔다."""
+    scene = _example("02-living-kitchen.json")
+    scene["lights"] = [{"id": "L-001", "kind": "downlight", "position": [2000, 2000, 2350]}]
+    by = {x.name: x for x in build_plan(scene).lights}
+    assert "L-001" in by and "R-001_light" not in by and "R-002_light" in by
+    per_m2 = {
+        rid: by[name].energy_w / (Polygon(r["outline"]).area / 1e6)
+        for r in scene["rooms"]
+        for rid, name in (("R-001", "L-001"), ("R-002", "R-002_light"))
+        if r["id"] == rid
+    }
+    assert per_m2["R-001"] == pytest.approx(per_m2["R-002"], rel=0.01)
+
+
+def test_scene021_camera_inside_cabinet() -> None:
+    """SCENE-021 눈높이보다 높은 붙박이 안에 있는 시점도 경고."""
+    scene = _example("02-living-kitchen.json")
+    b = scene["builtins"][0]
+    b["bottom"], b["height"] = 0, 2300
+    c = Polygon(b["outline"]).centroid
+    scene["cameras"][0]["position"][:2] = [c.x, c.y]
+    found = [w for w in build_plan(scene).warnings if w["code"] == "SCENE-021"]
+    assert [w["ref"] for w in found] == ["CAM-01"] and b["id"] in found[0]["message_ko"]
+
+
+def test_shell_covers_rooms_and_walls() -> None:
+    """실과 벽 사이 틈으로 빛이 새지 않게 막는 면: 천장보다 위, 바닥보다 아래, 집 전체 크기."""
+    scene = _example("02-living-kitchen.json")
+    plan = build_plan(scene)
+    top, bottom = _bbox(plan.mesh("SHELL-TOP").verts), _bbox(plan.mesh("SHELL-BOTTOM").verts)
+    assert top[0][2] > 2.5 and bottom[1][2] < 0
+    xs = [p[0] / 1000 for w in scene["walls"] for p in w["outline"]]
+    assert top[0][0] == pytest.approx(min(xs)) and top[1][0] == pytest.approx(max(xs))

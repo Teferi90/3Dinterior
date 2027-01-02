@@ -12,16 +12,17 @@ from interior3d.scene_builder.plan import PlanError
 from interior3d.scene_builder.runner import BlenderError, assemble
 
 
-def _paths(scene_path: Path) -> tuple[Path, Path, int]:
+def _paths(scene_path: Path) -> tuple[Path, Path, Path]:
     scene = load_scene(scene_path).to_dict()
     n = scene["revision"]["number"]
     base = scene_path.parent
-    return base / "blend" / f"rev-{n:04d}.blend", base / "renders" / f"rev-{n:04d}", n
+    name = f"rev-{n:04d}"
+    return base / "blend" / f"{name}.blend", base / "renders" / name, base / "bundle" / name
 
 
 def _run(a: argparse.Namespace) -> int:
     scene_path = Path(a.scene)
-    blend, renders, _ = _paths(scene_path)
+    blend, renders, bundle = _paths(scene_path)
     settings = get_settings()
     width = a.width or int(settings.get("render", "preview_width_px", 960))
     previews = {}
@@ -35,7 +36,15 @@ def _run(a: argparse.Namespace) -> int:
         mode = "preview" if a.preview else "final"
         library = open_library(settings)
         res = assemble(
-            scene_path, out, previews=previews, width=width, settings=settings, library=library, mode=mode
+            scene_path,
+            out,
+            previews=previews,
+            width=width,
+            settings=settings,
+            library=library,
+            mode=mode,
+            bundle=bundle if getattr(a, "bundle", False) else None,
+            engine={"eevee": "BLENDER_EEVEE", "workbench": "BLENDER_WORKBENCH"}.get(a.engine or ""),
         )
     except PlanError as e:
         print(f"SCENE-001 {e}")
@@ -52,6 +61,8 @@ def _run(a: argparse.Namespace) -> int:
         print(f"[{w['code']}] {w['message_ko']}")
     if res.blend_path:
         print(f".blend: {res.blend_path}")
+    if res.bundle_dir:
+        print(f"렌더 묶음: {res.bundle_dir}")
     for c, p in res.images.items():
         print(f"미리보기 {c}: {p} ({res.seconds.get(c, 0):.1f}초)")
     if res.absolute_paths:
@@ -74,10 +85,19 @@ def register(sub: argparse._SubParsersAction) -> None:
         "--camera", action="append", help="미리보기 카메라 id (여러 번 가능, overview = 위에서 본 그림)"
     )
     p.add_argument("--width", type=int, help="미리보기 폭 px (기본: 설정 render.preview_width_px)")
+    p.add_argument(
+        "--bundle",
+        action="store_true",
+        help="투시도 렌더용 묶음(bundle/rev-NNNN)도 만듦 (interior3d render에 씀)",
+    )
     p.set_defaults(func=_run)
     q = sub.add_parser("preview", help="장면 명세 → 미리보기 PNG (④)")
     q.add_argument("scene", help="장면 명세 JSON")
     q.add_argument("--camera", action="append", required=True, help="카메라 id 또는 overview (여러 번 가능)")
     q.add_argument("--blend", help="같이 저장할 .blend 경로")
     q.add_argument("--width", type=int, help="미리보기 폭 px")
+    for x in (p, q):
+        x.add_argument(
+            "--engine", choices=("workbench", "eevee"), help="미리보기 방식 (eevee = 조명까지 표시)"
+        )
     q.set_defaults(func=_run, preview=True)

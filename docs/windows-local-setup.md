@@ -2,13 +2,14 @@
 
 이 문서는 개발자가 아니어도 Windows PC에서 **도면 해석기(①)** 와 **장면 조립기(④)** 를 직접 돌려 보고 결과를 확인할 수 있도록 순서대로 적은 안내입니다. 명령은 모두 **PowerShell**에 복사해 붙여 넣으면 됩니다.
 
-> 지금 확인할 수 있는 것 (3주차 기준)
+> 지금 확인할 수 있는 것 (4주차 기준)
 > - 도면(DXF·DWG) → 장면 명세(JSON) + 해석 보고서(HTML)
 > - 장면 명세 → Blender 파일(.blend) + 위에서 본 미리보기 그림(PNG), 카메라 시점 미리보기
 > - 바닥재·타일·페인트를 샘플 사진으로 등록해 실제 무늬 크기로 깔기 (무료)
+> - 이 PC의 그래픽 카드로 투시도 만들기 (NVIDIA RTX, 무료)
 > - 자동 테스트 (단위 테스트, Blender 테스트)
 >
-> 아직 안 되는 것: 클라우드 투시도 렌더, 비교 이미지, 웹 화면. 사진→3D 가구는 프로그램은 준비됐지만 Tripo 계정이 있어야 합니다. 그래서 등록하지 않은 마감은 임시 단색, 가구는 회색 상자로 보입니다.
+> 아직 안 되는 것: 비교 이미지, 웹 화면. 사진→3D 가구는 프로그램은 준비됐지만 Tripo 계정이 있어야 합니다. 그래서 등록하지 않은 마감은 임시 단색, 가구는 회색 상자로 보입니다.
 
 ## 0. 필요한 것 한눈에 보기
 
@@ -154,7 +155,7 @@ Blender와 ODA File Converter를 **설치 프로그램의 기본 위치**(`C:\Pr
 python -m pytest
 ```
 
-마지막 줄에 `137 passed, 1 skipped` 처럼 **failed 가 없으면** 정상입니다.
+마지막 줄에 `NNN passed, 1 skipped` 처럼 **failed 가 없으면** 정상입니다.
 
 모듈 하나만: `python -m pytest tests\unit\plan_parser` (해석기), `python -m pytest tests\unit\scene_builder` (조립기).
 
@@ -175,7 +176,7 @@ $bpy = "C:\Program Files\Blender Foundation\Blender 5.2\5.2\python\bin\python.ex
 & "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --background --factory-startup --python-exit-code 1 --python tests\blender\run_tests.py
 ```
 
-마지막에 `7 passed, 0 failed` 가 나오면 정상입니다.
+마지막에 `0 failed` 가 나오면 정상입니다.
 
 > `pytest -m live` 는 실제 유료 API를 부르는 테스트라 실행하지 마세요 (지금은 해당 테스트도 없습니다).
 
@@ -403,7 +404,25 @@ start "$HOME\Documents\3d-test\hyundai\renders\rev-0000\preview_overview.png"
 interior3d preview "$HOME\Documents\3d-test\hyundai\현대슈퍼빌0625.scene.json" --camera CAM-01
 ```
 
-### 6-4. 잘 안 될 때
+### 6-4. 투시도 만들기 (render, 무료)
+
+이 PC의 NVIDIA RTX 그래픽 카드로 최종 품질 이미지를 만듭니다. 처음에는 시점 하나로 해 보세요.
+
+시점이 자동으로 잡히는 방식이 4주차에 바뀌었습니다. 예전에 만든 `.scene.json` 이 있으면 6-2의 parse를 한 번 다시 실행한 뒤 진행합니다.
+
+```powershell
+interior3d assemble "$HOME\Documents\3d-test\hyundai\현대슈퍼빌0625.scene.json" --bundle
+interior3d render "$HOME\Documents\3d-test\hyundai\bundle\rev-0000" --cameras CAM-01
+start "$HOME\Documents\3d-test\hyundai\renders\rev-0000\CAM-01.png"
+```
+
+- 처음 한 번은 Blender가 그래픽 카드용 준비를 하느라 몇 분 더 걸릴 수 있습니다.
+- 끝나면 걸린 시간과 GPU 메모리 최댓값이 화면에 나오고, `renders\rev-0000\render_result.json` 에도 남습니다. **이 두 값을 알려 주시면** 이 PC로 계속 렌더할지, 클라우드가 필요한지 정할 수 있습니다.
+- 여러 장은 `--cameras CAM-01,CAM-07,CAM-08` 처럼 적습니다. `--cameras` 를 빼면 모든 방을 렌더합니다.
+- 멈추려면 Ctrl+C를 누릅니다. 이미 끝난 그림은 남습니다.
+- 그래픽 카드를 찾지 못했다고 나오면 NVIDIA 드라이버를 최신으로 업데이트해 주세요.
+
+### 6-5. 잘 안 될 때
 
 - `DWG 변환기를 찾을 수 없습니다`: ODA File Converter가 설치되지 않았거나 기본 위치가 아닙니다 (1-4, 3-3).
 - 한글 파일 이름에서 변환이 실패하면 작업 폴더의 복사본 이름을 영문으로 바꿔 다시 해 보세요 (예: `hyundai.dwg`).

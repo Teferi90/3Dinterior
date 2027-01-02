@@ -30,7 +30,7 @@
 
 공통
 - FR-1 mm → m 변환은 이 모듈에서만 (`/1000`). Blender 장면 단위는 미터, 단위 배율 1
-- FR-2 Blender 객체 이름 = 장면 명세 id (`W-001`, `D-001`, `R-001_floor`, `R-001_ceiling`, `F-001`, `B-001`, `CAM-01`). 컬렉션: `Walls`, `Openings`, `Rooms`, `Furniture`, `Builtins`, `Lights`, `Cameras`
+- FR-2 Blender 객체 이름 = 장면 명세 id (`W-001`, `D-001`, `R-001_floor`, `R-001_ceiling`, `F-001`, `B-001`, `CAM-01`). 컬렉션: `Walls`, `Openings`, `Rooms`, `Furniture`, `Builtins`, `Lights`, `Cameras`, `Shell`(실과 벽 사이 틈으로 빛이 새지 않게 막는 윗면·아랫면)
 - FR-3 같은 장면 명세를 두 번 조립하면 같은 결과 (객체 이름·개수·위치 동일)
 - FR-4 장면 명세를 조립 전에 `validate_semantics`로 검사, 실패면 중단
 
@@ -51,7 +51,7 @@
 - FR-14 색상 변형: 변형의 `material_slot` 재질의 기본색을 `color_hex`로 바꾼 재질 사본 사용 (원본 에셋 재질은 바꾸지 않음)
 - FR-15 `asset_code`가 없거나(해석 직후 가구), 라이브러리에 없거나 draft인 코드: 최종 모드에서는 회색 상자(`BOX-GRAY`) + 경고 `SCENE-010`, 미리보기 모드에서는 draft도 사용. 상자 크기는 가구의 `size`(W, D, H), 없으면 500mm 정육면체. 화면 이름표에 `label`(예: 책장)을 씀
 - FR-15b `mount: ceiling` 가구(천장형 에어컨 등)는 윗면을 그 실의 천장 아랫면에 붙인다
-- FR-15c 조명: 장면 명세에 `lights`가 있으면 그 위치에 종류별 조명(다운라이트 = 작은 원형 면광원, 방등 = 사각 면광원, 펜던트 = 천장에서 600mm 내린 점광원, 라인 = 긴 면광원)을 두고 `color_temp_k`로 색을 정한다. 없으면 지금처럼 실마다 기본 조명. 밝기는 종류별 설정값 (와트를 그대로 쓰지 않음)
+- FR-15c 조명: 장면 명세에 `lights`가 있으면 그 위치에 종류별 조명(다운라이트 = 작은 원형 면광원, 방등 = 사각 면광원, 펜던트 = 천장에서 600mm 내린 점광원, 라인 = 긴 면광원)을 두고 `color_temp_k`로 색을 정한다. 조명이 없는 실에는 기본 조명을 하나 둔다. 도면 조명이 적게 읽힌 실은 바닥 1㎡당 최소 밝기(`room_w_m2`)까지 올린다. 밝기는 종류별 설정값 (와트를 그대로 쓰지 않음)
 - FR-15d `finish_notes`는 조립에 쓰지 않는다 (⑦에서 사람이 마감재를 고를 때 참고용)
 
 재질
@@ -60,9 +60,9 @@
 - FR-18 색 관리: AgX(Blender 기본), 노출은 조명 프리셋별 설정값
 
 조명·카메라·렌더 설정
-- FR-19 조명 프리셋 4종(`day`, `evening`, `warm`, `cool`): 하늘(Sky Texture) + 해, 창마다 면광원(창 크기), 실마다 천장 면광원. 프리셋 값은 `scene_builder/presets.toml`에 두고 코드에 박지 않음
+- FR-19 조명 프리셋 4종(`day`, `evening`, `warm`, `cool`): 하늘(Sky Texture) + 해, 바깥을 보는 창마다 면광원(창 크기), 실마다 천장 면광원. 방위는 읽지 않으므로 해는 가장 넓은 실의 큰 창 쪽에서 비스듬히 비춘다. 프리셋 값은 `scene_builder/presets.toml`에 두고 코드에 박지 않음
 - FR-20 카메라: `position`, `target`, `lens_mm`. `vertical_correction`이면 카메라를 수평으로 두고 시프트(shift_y)로 목표를 화면에 넣어 수직선이 서게(2점 투시)
-- FR-21 렌더 설정은 장면 명세 `render` 값. 최종: Cycles + GPU(가능하면 OptiX) + 노이즈 제거. 미리보기: EEVEE, 실패하면 Workbench
+- FR-21 렌더 설정은 장면 명세 `render` 값. 최종: Cycles + GPU(가능하면 OptiX) + 노이즈 제거. 미리보기: 설정 `render.preview_engine` 또는 `--engine` (기본 Workbench, EEVEE는 조명까지 표시)
 
 묶음
 - FR-22 `bundle/rev-NNNN/`: `scene.blend`(라이브러리 파일은 `//library/<kind>/<CODE>/...` 상대 경로로 연결, 포함하지 않음), `manifest.json`(`[{path, sha256, bytes}]`), `render_job.json`
@@ -76,7 +76,7 @@
 | SCENE-010 | warn | 가구 에셋 없음 또는 미승인 → 회색 상자 |
 | SCENE-011 | warn | 마감재 코드 없음 → 기본 마감 |
 | SCENE-020 | warn | 가구가 벽·다른 가구와 50mm 넘게 겹침 |
-| SCENE-021 | warn | 카메라가 벽 안 또는 실 밖에 있음 |
+| SCENE-021 | warn | 카메라가 벽·가구 안 또는 실 밖에 있음 |
 
 ## 6. 외부 도구·라이브러리
 
@@ -155,3 +155,14 @@ interior3d preview scene.json --camera CAM-01            # .blend 저장 없이 
 - 미리보기를 밝게 하고 `overview`를 더 위에서 내려다보게 바꿔, 앞쪽 벽에 가구가 가리지 않게 함
 - 통과: AT-11, 12, 13, 17 (`tests/blender/test_library_assets.py`), AT-17, 18 (`tests/unit/scene_builder`)
 - 아직: 조명 프리셋(AT-14), 묶음 manifest(AT-16 나머지), 사무실 PC 시간(AT-20, HC-3), 문·창 `asset_code` 배치
+
+### 4주차 구현 범위 (작업 순서 3: 조명·카메라·묶음)
+
+- 조명 프리셋 4종(`presets.toml [lighting.*]`): 하늘, 해, 바깥 창 면광원, 실 조명, 노출, 흰색 기준. 창유리는 빛을 통과시키고 비스듬히 볼 때만 반사한다
+- `interior3d assemble <scene.json> --bundle` → `bundle/rev-NNNN/` (`scene.blend`, `library/`, `manifest.json`, `render_job.json`)
+- 실제 도면 2에서 나온 문제 수정: 실 외곽과 벽 사이 틈으로 하늘이 보임 → `Shell`, 시점이 가구 안에 있음 → ①의 시점 초안을 바꾸고 `SCENE-021`을 가구까지 넓힘
+- 지시서와 다른 점
+  - FR-22: 가구 GLB는 Blender가 메시로 읽어 들이므로 `scene.blend` 안에 들어간다. `manifest.json`에는 마감재 이미지만 적힌다. RunPod로 전환할 때 `scene.blend` 업로드 크기를 확인해야 한다
+  - AT-14의 "창 개수"는 바깥을 보는 창만 센다. 실과 실 사이의 창(거실↔발코니)에 햇빛 광원을 두면 사실과 다르다
+- 통과: AT-14, 16, 20(기록) (`tests/blender/test_final_render.py`). AT-20: GPU 없는 클라우드 작업 환경에서 EEVEE 960px 43.5초. 개발 PC 실측은 아직
+- 아직: 문·창 `asset_code` 배치, HC-2·3

@@ -38,8 +38,8 @@ interior3d parse      <dwg|dxf> --out data/projects/<pid>/scene/rev-0000.json
 interior3d asset gen  <사진폴더> [--dry-run]
 interior3d asset finish <사진폴더>
 interior3d library    list|show|approve|reject ...
-interior3d assemble   <scene.json> --out <scene.blend> [--bundle <dir>]
-interior3d render     <bundle_dir> --cameras all [--local]
+interior3d assemble   <scene.json> [--bundle] [--preview]
+interior3d render     <bundle_dir> [--cameras CAM-01,CAM-02] [--target local]
 interior3d compare    <before.png> <after.png> --revision <rev.json> --out <compare.png>
 interior3d serve      # 운영 화면
 ```

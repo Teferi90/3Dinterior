@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from interior3d.library import Library, Resolved
 
 PRESETS_PATH = Path(__file__).with_name("presets.toml")
-PLAN_VERSION = "0.2.0"
+PLAN_VERSION = "0.3.0"
 SENSOR_MM = 36.0  # Blender 기본 센서 폭 = 35mm 환산 초점거리 기준
 
 #: preview = 검수 대기 에셋도 쓰고 경량 모델, final = 승인된 에셋만 쓰고 렌더용 모델
@@ -114,7 +114,10 @@ class CameraItem:
 
 @dataclass
 class LightItem:
-    """광원. kind: area_disk | area_square | area_rect | point."""
+    """광원. kind: area_disk | area_square | area_rect | point | sun.
+
+    energy_w는 W, 해(sun)만 W/㎡. visible=False면 카메라·반사에 광원 모양이 보이지 않는다.
+    """
 
     name: str
     kind: str
@@ -123,6 +126,7 @@ class LightItem:
     energy_w: float
     color_temp_k: int
     rotation: Vec3 = (0.0, 0.0, 0.0)
+    visible: bool = True
 
 
 @dataclass
@@ -139,6 +143,8 @@ class BuildPlan:
     render: dict[str, Any]
     warnings: list[dict[str, Any]]
     assets: list[AssetItem] = field(default_factory=list)
+    lighting: dict[str, Any] = field(default_factory=dict)  # 하늘·노출·흰색 기준 (FR-18, FR-19)
+    cycles: dict[str, Any] = field(default_factory=dict)  # 최종 렌더 품질 값
     mode: str = "preview"
     plan_version: str = PLAN_VERSION
 
@@ -268,6 +274,7 @@ def build_plan(
     for w in data["walls"]:
         meshes.append(_wall(w, rooms, room_polys, g, used))
         wall_polys[w["id"]] = Polygon(w["outline"])
+    meshes += _shell(data["rooms"], room_polys, data["walls"], wall_polys, g, used)
     cutters: list[Cutter] = []
     for o in data["openings"]:
         cut, item = _opening(o, wall_polys, g)
@@ -295,7 +302,12 @@ def build_plan(
         placed.append(_placed(f, item, size, res))
     warnings += _overlaps(placed, data["walls"], pr["collision"])
     cameras = [_camera(c) for c in data.get("cameras", [])]
-    lights = _lights(data, pr["lights"])
+    solids = placed + [_placed_builtin(b) for b in data.get("builtins", [])]
+    warnings += _camera_warnings(data.get("cameras", []), room_polys, wall_polys, solids)
+    look = pr["lighting"][data["render"]["lighting_preset"]]
+    windows = _outside_windows(data["openings"], wall_polys, room_polys, g["default_wall_thickness_mm"])
+    sun, lighting = _sun_and_sky(_sun_side(data["openings"], room_polys, windows), look)
+    lights = [sun, *_window_lights(windows, look), *_lights(data, pr["lights"], look)]
     materials = {k: _material(k, pr, library, mode, warnings) for k in sorted(used)}
     return BuildPlan(
         project_id=data["project"]["id"],
@@ -308,6 +320,8 @@ def build_plan(
         render=dict(data.get("render", {})),
         warnings=warnings,
         assets=assets,
+        lighting=lighting,
+        cycles=dict(pr["cycles"]),
         mode=mode,
     )
 
@@ -460,6 +474,31 @@ def _room(r: dict[str, Any]) -> list[MeshItem]:
             f"{r['id']}_ceiling", "Rooms", label=r["name"], room_id=r["id"], ceiling=m(ch), zones=zinfo
         ),
     ]
+
+
+def _shell(
+    rooms: list[dict[str, Any]],
+    room_polys: dict[str, Polygon],
+    walls: list[dict[str, Any]],
+    wall_polys: dict[str, Polygon],
+    g: dict[str, Any],
+    used: set[str],
+) -> list[MeshItem]:
+    """집 전체의 윗막이·아랫막이. 실 외곽과 벽 사이의 작은 틈으로 하늘이 보이거나 빛이 새지 않게 한다."""
+    reach = g["shell_gap_mm"]
+    area = shapely.unary_union([*room_polys.values(), *wall_polys.values()])
+    area = area.buffer(reach, join_style="mitre").buffer(-reach, join_style="mitre")
+    parts = [Polygon(p.exterior) for p in getattr(area, "geoms", [area]) if isinstance(p, Polygon)]
+    tops = [w["height"] for w in walls] + [r["ceiling_height"] for r in rooms]
+    tops += [z["height"] for r in rooms for z in r.get("ceiling_zones", [])]
+    out = []
+    for name, z, up in (("SHELL-BOTTOM", -10.0, True), ("SHELL-TOP", max(tops) + 10.0, False)):
+        buf = _MeshBuf()
+        for p in parts:
+            _cap(buf, p, z, up, "_core")
+        out.append(buf.item(name, "Shell"))
+    used.add("_core")
+    return out
 
 
 def _builtin(b: dict[str, Any], g: dict[str, Any]) -> MeshItem:
@@ -717,55 +756,197 @@ def _norm(a: float) -> float:
     return 180.0 if a == -180.0 else a
 
 
-def _lights(data: dict[str, Any], lp: dict[str, Any]) -> list[LightItem]:
-    """장면 명세 조명 → 광원 (FR-15c). 없으면 실마다 천장 면광원."""
+def _placed_builtin(b: dict[str, Any]) -> _Placed:
+    return _Placed(b["id"], b["label"], Polygon(b["outline"]), (b["bottom"], b["bottom"] + b["height"]), "")
+
+
+def _camera_warnings(
+    cameras: list[dict[str, Any]],
+    rooms: dict[str, Polygon],
+    walls: dict[str, Polygon],
+    solids: list[_Placed],
+) -> list[dict[str, Any]]:
+    """벽·가구 안이나 실 밖에 있는 시점 경고 (SCENE-021). 그대로 렌더하면 화면이 막힌다."""
     out = []
-    lights = data.get("lights", [])
-    for lt in lights:
-        x, y, z = lt["position"]
-        sx, sy = lt.get("size_mm") or (100, 100)
-        kind = lt["kind"]
-        k = 2700 if not lt.get("color_temp_k") else int(lt["color_temp_k"])
-        if kind == "pendant":
-            out.append(
-                LightItem(
-                    lt["id"],
-                    "point",
-                    (m(x), m(y), m(z - lp["pendant_drop_mm"])),
-                    (m(sx), m(sy)),
-                    lp["pendant"],
-                    k,
-                )
+    for c in cameras:
+        pt, z = Point(c["position"][:2]), c["position"][2]
+        who = f"시점 {c['name']}({c['id']})"
+        inside = next((s for s in solids if s.z[0] < z < s.z[1] and s.poly.contains(pt)), None)
+        if any(p.contains(pt) for p in walls.values()):
+            out.append(_warn("SCENE-021", f"{who}이(가) 벽 안에 있습니다.", c["id"]))
+        elif rooms and not any(p.buffer(1).contains(pt) for p in rooms.values()):
+            out.append(_warn("SCENE-021", f"{who}이(가) 실 밖에 있습니다.", c["id"]))
+        elif inside is not None:
+            what = f"{inside.name}({inside.id})" if inside.name != inside.id else inside.id
+            out.append(_warn("SCENE-021", f"{who}이(가) 가구 {what} 안에 있습니다.", c["id"]))
+    return out
+
+
+# --- 조명 (FR-15c, FR-19) -------------------------------------------------------------
+
+
+@dataclass
+class _Window:
+    """바깥을 보는 창 (mm). heading은 바깥쪽 방향 각도 (도, X축 기준 반시계)."""
+
+    id: str
+    center: Vec3
+    width: float
+    height: float
+    thickness: float
+    heading: float
+
+
+def _outside_windows(
+    openings: list[dict[str, Any]], walls: dict[str, Polygon], rooms: dict[str, Polygon], default_t: float
+) -> list[_Window]:
+    """한쪽만 실에 닿은 창. 실과 실 사이의 창(거실↔발코니)에는 햇빛 광원을 두지 않는다."""
+    out = []
+    for o in openings:
+        if o["type"] != "window":
+            continue
+        cx, cy = o["center"]
+        t = _thickness(walls.get(o["wall_id"]), (cx, cy), o["rotation"], default_t)
+        sides = []
+        for heading in (o["rotation"] + 90.0, o["rotation"] - 90.0):
+            a = math.radians(heading)
+            reach = t / 2 + 150
+            pt = Point(cx + math.cos(a) * reach, cy + math.sin(a) * reach)
+            sides.append((heading, any(p.contains(pt) for p in rooms.values())))
+        if sides[0][1] == sides[1][1]:
+            continue
+        heading = next(h for h, inside in sides if not inside)
+        h = o["head_height"] - o["sill_height"]
+        z = (o["head_height"] + o["sill_height"]) / 2
+        out.append(_Window(o["id"], (cx, cy, z), o["width"], h, t, heading))
+    return out
+
+
+def _sun_side(openings: list[dict[str, Any]], rooms: dict[str, Polygon], windows: list[_Window]) -> float:
+    """햇빛이 들어올 쪽: 가장 넓은 실의 가장 큰 창 바깥쪽 (발코니를 건너 드는 햇빛 포함). 없으면 가장 큰 바깥 창."""
+    main = max(rooms.values(), key=lambda p: p.area)
+    best: tuple[float, str, float] | None = None
+    for o in openings:
+        for heading in (o["rotation"] + 90.0, o["rotation"] - 90.0):
+            a = math.radians(heading + 180.0)
+            pt = Point(o["center"][0] + math.cos(a) * 300, o["center"][1] + math.sin(a) * 300)
+            if o["type"] == "window" and main.contains(pt):
+                size = o["width"] * (o["head_height"] - o["sill_height"])
+                best = max(best or (0.0, "", 0.0), (size, o["id"], heading))
+    if best is not None:
+        return best[2]
+    biggest = max(windows, key=lambda w: (w.width * w.height, w.id), default=None)
+    return biggest.heading if biggest else -90.0
+
+
+def _sun_and_sky(side: float, look: dict[str, Any]) -> tuple[LightItem, dict[str, Any]]:
+    """해와 하늘. 도면에서 방위를 읽지 않으므로 해는 side(바깥쪽 각도)에서 비스듬히 비춘다."""
+    azimuth = _norm(side + look["sun_offset_deg"])
+    elevation = look["sun_elevation_deg"]
+    sun = LightItem(
+        "SUN",
+        "sun",
+        (0.0, 0.0, 10.0),
+        (look["sun_angle_deg"], 0.0),
+        look["sun_w_m2"],
+        look["sun_temp_k"],
+        rotation=(90.0 - elevation, 0.0, round(_norm(azimuth + 90.0), 6)),
+    )
+    lighting = {
+        "sky_strength": look["sky_strength"],
+        "sun_elevation_deg": elevation,
+        "sun_azimuth_deg": round(azimuth, 6),
+        "exposure": look["exposure"],
+        "white_balance_k": look["white_balance_k"],
+        "look": look["look"],
+    }
+    return sun, lighting
+
+
+def _window_lights(windows: list[_Window], look: dict[str, Any]) -> list[LightItem]:
+    """창마다 창 크기의 면광원 하나 (실내 쪽 벽면에서 안을 비춤)."""
+    out = []
+    for w in windows:
+        a = math.radians(w.heading + 180.0)
+        reach = w.thickness / 2 + 20
+        x, y, z = w.center
+        area_m2 = w.width * w.height / 1e6
+        out.append(
+            LightItem(
+                f"{w.id}_light",
+                "area_rect",
+                (m(x + math.cos(a) * reach), m(y + math.sin(a) * reach), m(z)),
+                (m(w.width), m(w.height)),
+                round(look["window_w_m2"] * area_m2, 3),
+                look["window_temp_k"],
+                rotation=(90.0, 0.0, round(_norm(w.heading + 90.0), 6)),
+                visible=False,
             )
-        elif kind == "downlight":
-            out.append(
-                LightItem(lt["id"], "area_disk", (m(x), m(y), m(z - 5)), (m(sx), m(sy)), lp["downlight"], k)
+        )
+    return out
+
+
+#: 장면 명세 조명 종류 → 광원 모양. 그 밖은 사각 면광원
+_LAMP_SHAPE = {
+    "pendant": "point",
+    "wall_light": "point",
+    "downlight": "area_disk",
+    "line_light": "area_rect",
+}
+
+
+def _lights(data: dict[str, Any], lp: dict[str, Any], look: dict[str, Any]) -> list[LightItem]:
+    """장면 명세 조명 → 광원 (FR-15c). 조명이 없는 실에는 천장 면광원을 하나 둔다.
+
+    도면 조명이 적게 읽힌 실도 어둡지 않게, 실마다 바닥 1㎡당 `room_w_m2`까지 밝기를 올린다.
+    """
+    scale, force_k = look["lamp_scale"], look.get("lamp_temp_k")
+    rooms = [(r, Polygon(r["outline"])) for r in data["rooms"]]
+    lamps = data.get("lights", [])
+
+    def room_of(lamp: dict[str, Any]) -> str | None:
+        pt = Point(lamp["position"][:2])
+        return next((r["id"] for r, p in rooms if p.contains(pt)), None)
+
+    def watt(lamp: dict[str, Any]) -> float:
+        return lp.get(lamp["kind"], lp["ceiling_light"])
+
+    where = {lamp["id"]: room_of(lamp) for lamp in lamps}
+    total: dict[str | None, float] = {}
+    for lamp in lamps:
+        rid = where[lamp["id"]]
+        total[rid] = total.get(rid, 0.0) + watt(lamp)
+    boost = {
+        r["id"]: max(1.0, lp["room_w_m2"] * p.area / 1e6 / total[r["id"]])
+        for r, p in rooms
+        if total.get(r["id"])
+    }
+    out = []
+    for lamp in lamps:
+        x, y, z = lamp["position"]
+        sx, sy = lamp.get("size_mm") or (100, 100)
+        kind = lamp["kind"]
+        k = int(force_k or lamp.get("color_temp_k") or lp["default_temp_k"])
+        drop = {"pendant": lp["pendant_drop_mm"], "wall_light": 0}.get(kind, 5)
+        energy = round(watt(lamp) * boost.get(where[lamp["id"]], 1.0) * scale, 3)
+        shape = _LAMP_SHAPE.get(kind, "area_square")
+        out.append(LightItem(lamp["id"], shape, (m(x), m(y), m(z - drop)), (m(sx), m(sy)), energy, k))
+    for r, p in rooms:
+        if total.get(r["id"]):
+            continue
+        c = p.representative_point()
+        side = m(math.sqrt(p.area) / 3)
+        out.append(
+            LightItem(
+                f"{r['id']}_light",
+                "area_square",
+                (m(c.x), m(c.y), m(r["ceiling_height"] - 10)),
+                (side, side),
+                round(lp["room_w_m2"] * p.area / 1e6 * scale, 3),
+                int(force_k or lp["default_temp_k"]),
+                visible=False,  # 도면에 없는 기구라 모양은 보이지 않게
             )
-        elif kind == "line_light":
-            out.append(
-                LightItem(lt["id"], "area_rect", (m(x), m(y), m(z - 5)), (m(sx), m(sy)), lp["line_light"], k)
-            )
-        else:
-            out.append(
-                LightItem(
-                    lt["id"], "area_square", (m(x), m(y), m(z - 5)), (m(sx), m(sy)), lp["ceiling_light"], k
-                )
-            )
-    if not lights:
-        for r in data["rooms"]:
-            p = Polygon(r["outline"])
-            c = p.representative_point()
-            side = math.sqrt(p.area) / 3
-            out.append(
-                LightItem(
-                    f"{r['id']}_light",
-                    "area_square",
-                    (m(c.x), m(c.y), m(r["ceiling_height"] - 10)),
-                    (m(side), m(side)),
-                    lp["room_default"],
-                    3000,
-                )
-            )
+        )
     return out
 
 

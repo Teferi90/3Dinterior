@@ -38,7 +38,9 @@ def test_at8_ids_and_collections() -> None:
         "Rooms": [f"{r['id']}_{s}" for r in scene["rooms"] for s in ("floor", "ceiling")],
         "Furniture": [f["id"] for f in scene["furniture"]],
         "Builtins": [x["id"] for x in scene["builtins"]],
-        "Lights": [x["id"] for x in scene.get("lights", [])] or [f"{r['id']}_light" for r in scene["rooms"]],
+        "Lights": ["SUN"]
+        + [f"{o['id']}_light" for o in scene["openings"] if o["type"] == "window"]
+        + ([x["id"] for x in scene.get("lights", [])] or [f"{r['id']}_light" for r in scene["rooms"]]),
         "Cameras": [c["id"] for c in scene["cameras"]],
     }
     assert [c.name for c in bpy.context.scene.collection.children] == list(b.COLLECTIONS)
@@ -95,7 +97,7 @@ def test_at15_workbench_png() -> None:
 
 
 def test_at16_no_absolute_paths() -> None:
-    """AT-16(일부) 저장한 .blend에 절대 경로 없음 (묶음 manifest는 3주차)."""
+    """AT-16(절대 경로) 저장한 .blend에 절대 경로 없음. 묶음 manifest는 test_final_render.py."""
     _assemble()
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "s.blend"

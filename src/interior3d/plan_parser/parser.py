@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -15,6 +14,7 @@ from interior3d.common.ids import make_id, sort_key_min_yx
 from interior3d.common.scene_model import SCHEMA_VERSION, Scene, scene_from_dict, validate_semantics
 from interior3d.common.settings import Settings, load_settings
 from interior3d.common.warnings import Notices
+from interior3d.plan_parser.cameras import draft_camera
 from interior3d.plan_parser.ceiling import (
     ceiling_texts,
     ceiling_value,
@@ -45,7 +45,7 @@ from interior3d.plan_parser.walls import PlanGeometry, bbox_filter, polygon_poin
 #: 평면 후보 상자 밖으로 이만큼까지 같은 평면의 도형으로 본다
 CLIP_MARGIN_MM = 1000.0
 
-PARSER_VERSION = "0.3.0"
+PARSER_VERSION = "0.4.1"
 #: 모르는 레이어에 도형이 이만큼 많으면 대응표 보강 안내 (FR-2)
 UNKNOWN_LAYER_MIN = 100
 
@@ -183,38 +183,6 @@ def _names_from_elevation_sheets(sheets: list[Sheet], rooms: dict[str, Polygon])
             names.setdefault(rid, []).append(name)
     # 벽 없이 이어진 공간(거실·주방·복도)은 이름을 함께 적는다
     return {rid: "·".join(ns) for rid, ns in names.items()}
-
-
-def _camera_for(room: Polygon, room_id: str, name: str, number: int, eye: float) -> dict[str, Any]:
-    """실의 가장 긴 대각선 방향, 눈높이 카메라 초안."""
-    pts = list(room.exterior.coords)[:-1]
-    inner = room.buffer(-1.0)
-    best = None
-    for i, a in enumerate(pts):
-        for b in pts[i + 1 :]:
-            d = math.dist(a, b)
-            if best is not None and d <= best[0]:
-                continue
-            line = LineString([a, b])
-            if inner.is_empty or inner.contains(line.interpolate(0.5, normalized=True)):
-                best = (d, a, b)
-    if best is None:
-        c = room.representative_point()
-        best = (1.0, (c.x, c.y), pts[0])
-    _, a, b = best
-    pos = (a[0] + (b[0] - a[0]) * 0.1, a[1] + (b[1] - a[1]) * 0.1)
-    tgt = (a[0] + (b[0] - a[0]) * 0.9, a[1] + (b[1] - a[1]) * 0.9)
-    if not room.contains(Point(pos)):
-        c = room.representative_point()
-        pos = (c.x, c.y)
-    return {
-        "id": make_id("camera", number),
-        "name": f"{name} 대각선",
-        "room_id": room_id,
-        "position": [round(pos[0], 1), round(pos[1], 1), eye],
-        "target": [round(tgt[0], 1), round(tgt[1], 1), eye - 200],
-        "lens_mm": 20,
-    }
 
 
 def parse_drawing(
@@ -471,6 +439,14 @@ def parse_drawing(
                     f"{o['id']}({'문' if o['type'] == 'door' else '창'})의 높이를 입면도에서 찾지 못해 기본값을 썼습니다.",
                     o["id"],
                 )
+            elif o["height_source"] == "default" and o["type"] == "window" and elevations_out:
+                notices.add(
+                    "PLAN-041",
+                    "info",
+                    f"{o['id']}(창)이 보이는 입면도가 없어 기본 높이(아래 {o['sill_height']:,.0f}mm, "
+                    f"위 {o['head_height']:,.0f}mm)를 썼습니다.",
+                    o["id"],
+                )
 
         # 우물천장 (FR-15b)
         for rid, zone, dz in find_zones(m, room_polys, layer_map, notices):
@@ -583,7 +559,8 @@ def parse_drawing(
                 r["finish_notes"] = notes
 
         for n, (rid, room) in enumerate(room_polys.items(), start=1):
-            cameras.append(_camera_for(room, rid, room_by_id[rid]["name"], n, float(d["eye_height_mm"])))
+            name, eye = room_by_id[rid]["name"], float(d["eye_height_mm"])
+            cameras.append(draft_camera(room, rid, name, n, eye, furniture_out, builtins_out, openings_out))
 
     r = settings["render"]
     scene_dict: dict[str, Any] = {

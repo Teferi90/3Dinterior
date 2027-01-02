@@ -56,6 +56,8 @@
   "uploaded_bytes": 1048576, "error_ko": null }
 ```
 
+PC 렌더 결과에는 `target`, `gpu_memory_mb`(`before`·`peak`·`total`, PC 전체 사용량), 시점별 `gpu_memory_peak_mb`·`cycles_memory_mb`, `retries`, `texture_limit_px`, `notices`(아래 경고 코드)가 더 들어간다.
+
 명령: `interior3d render <bundle_dir> [--cameras CAM-01,CAM-02] [--target local|runpod] [--estimate]`. `--target`을 생략하면 설정 `[render] target`(기본 `local`). PC 렌더의 `cost_usd`와 `billed_seconds`는 0
 
 ## 4. 기능 요구사항
@@ -75,6 +77,23 @@
 - FR-13 [PC] 카메라마다 걸린 시간, GPU 이름, 최대 GPU 메모리 사용량을 `render_result.json`에 기록 (전환 판단 자료)
 - FR-14 [PC] 렌더 전 점검: Blender 버전, OptiX GPU 인식, 남은 GPU 메모리. 문제가 있으면 한국어로 안내
 - FR-15 [PC] 메모리 부족이면 이미지 최대 크기를 2K로 제한해 1회만 다시 시도하고, 낮춘 사실을 결과에 남긴다
+
+### 경고 코드
+
+| 코드 | 수준 | 뜻 |
+|---|---|---|
+| RENDER-001 | error | OptiX를 쓸 수 있는 GPU 없음 |
+| RENDER-002 | error | Blender 5.2보다 낮은 버전 |
+| RENDER-003 | error | 묶음 파일이 없거나 바뀜 (manifest 해시 불일치) |
+| RENDER-004 | error | 시간 초과 |
+| RENDER-005 | error | 이미지를 줄여도 GPU 메모리 부족 |
+| RENDER-006 | error | 이 PC에서 다른 렌더가 도는 중 |
+| RENDER-007 | error | 취소함 |
+| RENDER-008 | error | 없는 시점 이름 |
+| RENDER-009 | error | Blender 오류 (`render.log` 확인) |
+| RENDER-010 | warn | GPU 메모리 부족으로 이미지 크기를 줄여 다시 렌더함 |
+| RENDER-011 | warn | 렌더 전 남은 GPU 메모리가 적음 |
+| RENDER-012 | error | PNG 크기가 작업 값과 다름 |
 
 ## 5. 외부 도구·라이브러리
 
@@ -111,3 +130,20 @@
 - 4주차 [PC]: AT-4, 7, 8, 9, 11~14 통과, HC-3 기록
 - 전환할 때 [RunPod]: AT-1~3, 5, 6 통과, AT-10 기록, HC-1 승인
 - [RunPod] 작업자 Docker 이미지 빌드·배포 방법을 `render_cloud/worker/README.md`에 단계별로 작성
+
+## 사용법 [PC]
+
+```bash
+interior3d assemble scene.json --bundle                  # → bundle/rev-NNNN/
+interior3d render bundle/rev-0000 --cameras CAM-01       # → renders/rev-0000/CAM-01.png + render_result.json
+interior3d render bundle/rev-0000                        # 모든 시점
+```
+
+`project run`의 "투시도 만들기" 단계도 같은 렌더를 시점마다 부르고, 기록은 `render_result_<시점>.json`에 남긴다.
+
+### 4주차 구현 범위 [PC]
+
+- `render_cloud/local.py`(실행·감시·재시도), `render_cloud/gpu.py`(nvidia-smi), `render_cloud/worker/handler.py`(Blender 안 진입점)
+- `handler.py`는 `bpy`를 직접 쓰지 않고 `scene_builder/blender/final_render.py`를 부른다 (CLAUDE.md의 `bpy` 위치 규칙과 FR-4를 함께 지키기 위함)
+- 통과: AT-4, 7, 9, 11~14 (`tests/unit/render_cloud`), AT-8 (`tests/blender/test_final_render.py`)
+- **RTX 3060 Ti에서는 아직 돌려 보지 않았다.** OptiX 렌더, 실제 메모리 부족 문구 인식, 시간·메모리 값은 HC-3에서 처음 확인한다
