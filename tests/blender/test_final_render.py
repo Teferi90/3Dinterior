@@ -103,7 +103,7 @@ def test_m5_no_gpu_does_not_fall_back() -> None:
         if final_render.select_device("OPTIX"):
             return
         code, events = _render(folder, Path(tmp) / "out")
-        assert code == 1 and events[-1] == {"event": "device", "names": []}
+        assert code == 1 and events[-1] == {"event": "device", "names": [], "type": "OPTIX"}
         assert not (Path(tmp) / "out" / "CAM-01.png").exists()
 
 
