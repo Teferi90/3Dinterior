@@ -45,7 +45,7 @@ from interior3d.plan_parser.walls import PlanGeometry, bbox_filter, polygon_poin
 #: 평면 후보 상자 밖으로 이만큼까지 같은 평면의 도형으로 본다
 CLIP_MARGIN_MM = 1000.0
 
-PARSER_VERSION = "0.4.0"
+PARSER_VERSION = "0.4.1"
 #: 모르는 레이어에 도형이 이만큼 많으면 대응표 보강 안내 (FR-2)
 UNKNOWN_LAYER_MIN = 100
 
@@ -437,6 +437,14 @@ def parse_drawing(
                     "PLAN-041",
                     "warn",
                     f"{o['id']}({'문' if o['type'] == 'door' else '창'})의 높이를 입면도에서 찾지 못해 기본값을 썼습니다.",
+                    o["id"],
+                )
+            elif o["height_source"] == "default" and o["type"] == "window" and elevations_out:
+                notices.add(
+                    "PLAN-041",
+                    "info",
+                    f"{o['id']}(창)이 보이는 입면도가 없어 기본 높이(아래 {o['sill_height']:,.0f}mm, "
+                    f"위 {o['head_height']:,.0f}mm)를 썼습니다.",
                     o["id"],
                 )
 

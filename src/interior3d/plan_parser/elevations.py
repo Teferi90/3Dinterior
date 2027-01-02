@@ -29,6 +29,10 @@ MIN_ELEV_W, MIN_ELEV_H = 500.0, 1500.0
 MAX_VP_GAP = 6000.0  # 입면 묶음과 뷰포트 사이 세로 거리 (실제 도면 2: 약 4,100~4,400)
 POS_TOL = 50.0  # 입면 문·창과 평면 문·창 가로 위치 (FR-16)
 WALL_FACE_ANGLE = 20.0
+JAMB_MIN = 600.0  # 창 세로틀로 볼 가장 짧은 세로선
+LEVEL_TOL = 30.0  # 양쪽 세로틀 아래 끝과 그 사이 가로선의 높이 차이
+WINDOW_DEPTH = 400.0  # 실 벽면에서 창 중심까지 거리 (벽 두께 안)
+NOT_DRAWN_ROLES = {"label_text", "sheet_frame"}
 FINISH_WORDS = ("마감",)
 
 
@@ -42,6 +46,9 @@ class Elevation:
     ceiling: float
     segs: list[Seg]
     polys: list[PolyRec]
+    lines: list[Seg] = field(
+        default_factory=list
+    )  # 입면 범위 안의 모든 레이어 선 (창이 가구 레이어에 있기도 함)
     viewport: ViewportRec | None = None
     face: str = ""
     room_id: str | None = None
@@ -150,7 +157,14 @@ def find_elevations(
                 and not p.hatch
                 and area.contains(Polygon(p.points).centroid)
             ]
-            elevs.append(Elevation(sh, bx, floor, ceiling, group, polys))
+            lines = [
+                s
+                for s in space.segments
+                if s.role not in NOT_DRAWN_ROLES
+                and s.length > 0
+                and area.contains(Point((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2))
+            ]
+            elevs.append(Elevation(sh, bx, floor, ceiling, group, polys, lines))
         # 뷰포트: 가로로 겹치고 세로로 가장 가까운 것 (하나씩)
         pairs = []
         for k, e in enumerate(elevs):
@@ -256,34 +270,48 @@ def apply_elevations(
         u = v.model_dir((1.0, 0.0))
         lo, hi = sorted((_proj(a, u), _proj(b, u)))
         poly = room_polys[rid]
-        pts = list(poly.exterior.coords)[:-1]
-        wall_ids: list[str] = []
-        for i, p in enumerate(pts):
-            q = pts[(i + 1) % len(pts)]
-            dx, dy = q[0] - p[0], q[1] - p[1]
-            if math.hypot(dx, dy) < 50:
-                continue
-            normal = math.degrees(math.atan2(-dx, dy)) % 360.0  # 반시계 외곽의 바깥 방향
-            if _angle_diff(normal, direction) > WALL_FACE_ANGLE:
-                continue
-            e0, e1 = sorted((_proj(p, u), _proj(q, u)))
-            if min(e1, hi) - max(e0, lo) < 100:
-                continue
-            edge = LineString([p, q])
-            for wid, wpoly in walls.items():
-                if wid in wall_ids:
-                    continue
-                if wpoly.buffer(1.0).intersection(edge).length > 100:
-                    wall_ids.append(wid)
+        wall_ids = _facing_walls(poly, walls, u, direction, lo, hi)
+        if not wall_ids:
+            # 뷰포트가 평면의 다른 곳을 비추면(실제 도면 2 남편방 A) 실의 폭이 입면 폭과 같을 때만 실 끝에 맞춘다
+            ps = [_proj(q, u) for q in poly.exterior.coords]
+            if abs((max(ps) - min(ps)) - (hi - lo)) <= POS_TOL:
+                lo, hi = min(ps), max(ps)
+                wall_ids = _facing_walls(poly, walls, u, direction, lo, hi)
         e.wall_ids = sorted(wall_ids)
+        _match_openings(e, eid, u, openings, notices)
+        _match_line_windows(e, u, direction, lo, poly, openings)
         item["wall_ids"] = e.wall_ids
-        item["matched"] = bool(wall_ids)
+        item["matched"] = bool(e.wall_ids)
         item["floor_to_ceiling"] = round(e.height, 1)
         heights.setdefault(rid, []).append(round(e.height, 1))
-        _match_openings(e, eid, u, openings, notices)
         notes.extend(_finish_notes(e, rid, layouts_text(e)))
         out.append(item)
+    _share_stacked_windows(openings)
     return out, heights, notes
+
+
+def _facing_walls(
+    poly: Polygon, walls: dict[str, Polygon], u: Pt, direction: float, lo: float, hi: float
+) -> list[str]:
+    """실 외곽에서 보는 방향을 향하고 입면 구간 [lo, hi]에 걸친 변에 닿은 벽."""
+    wall_ids: list[str] = []
+    pts = list(poly.exterior.coords)[:-1]
+    for i, p in enumerate(pts):
+        q = pts[(i + 1) % len(pts)]
+        dx, dy = q[0] - p[0], q[1] - p[1]
+        if math.hypot(dx, dy) < 50:
+            continue
+        normal = math.degrees(math.atan2(-dx, dy)) % 360.0  # 반시계 외곽의 바깥 방향
+        if _angle_diff(normal, direction) > WALL_FACE_ANGLE:
+            continue
+        e0, e1 = sorted((_proj(p, u), _proj(q, u)))
+        if min(e1, hi) - max(e0, lo) < 100:
+            continue
+        edge = LineString([p, q])
+        for wid, wpoly in walls.items():
+            if wid not in wall_ids and wpoly.buffer(1.0).intersection(edge).length > 100:
+                wall_ids.append(wid)
+    return wall_ids
 
 
 def viewport_region(v: ViewportRec) -> Polygon:
@@ -363,6 +391,98 @@ def _match_openings(e: Elevation, eid: str, u: Pt, openings: list[dict[str, Any]
             o["sill_height"] = round(max(bottom, 0.0), 1)
             o["head_height"] = round(top, 1)
         o["height_source"] = "elevation"
+
+
+def _joined(items: list[tuple[float, float]], gap: float = 2.0) -> list[tuple[float, float]]:
+    """이어진 구간을 합친다."""
+    out: list[tuple[float, float]] = []
+    for a, b in sorted(items):
+        if out and a <= out[-1][1] + gap:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
+def _window_frame(e: Elevation, x0: float, x1: float) -> tuple[float, float] | None:
+    """종이 좌표 x0~x1에 낱선으로 그린 창틀의 (아래, 위) 높이. 양쪽 세로틀과 그 사이 아래 가로선이 모두 있어야 한다."""
+    by_x: dict[float, list[tuple[float, float]]] = {}
+    levels: list[tuple[float, float, float]] = []
+    for s in e.lines:
+        ax, bx = sorted((s.a[0], s.b[0]))
+        ay, by = sorted((s.a[1], s.b[1]))
+        if bx - ax < 1.0:
+            if min(abs(ax - x0), abs(ax - x1)) <= POS_TOL:
+                by_x.setdefault(round(ax), []).append((ay - e.floor, by - e.floor))
+        elif by - ay < 1.0:
+            levels.append((ay - e.floor, ax, bx))
+    jambs = [(x, lo, hi) for x, spans in by_x.items() for lo, hi in _joined(spans) if hi - lo >= JAMB_MIN]
+    found: list[tuple[float, float, float]] = []
+    for lx, llo, lhi in jambs:
+        for rx, rlo, rhi in jambs:
+            if abs(lx - x0) > POS_TOL or abs(rx - x1) > POS_TOL or abs(llo - rlo) > LEVEL_TOL:
+                continue
+            bottom, top = max(llo, rlo), min(lhi, rhi)
+            spans = [
+                (max(a, lx), min(b, rx))
+                for y, a, b in levels
+                if abs(y - bottom) <= LEVEL_TOL and min(b, rx) > max(a, lx)
+            ]
+            if top - bottom < JAMB_MIN or sum(b - a for a, b in _joined(spans)) < 0.8 * (rx - lx):
+                continue
+            found.append((abs(lx - x0) + abs(rx - x1), bottom, top))
+    if not found:
+        return None
+    _, bottom, top = min(found)
+    return (0.0 if bottom <= LEVEL_TOL else bottom), min(top, e.height)
+
+
+def _match_line_windows(
+    e: Elevation, u: Pt, direction: float, lo: float, room: Polygon, openings: list[dict[str, Any]]
+) -> None:
+    """낱선으로 그린 창 (FR-16): 평면 창의 양 끝 위치에서 입면의 창틀을 찾아 높이를 읽는다.
+
+    바닥까지 내려오는 발코니 창도 읽는다. 창이 실 외곽의 벽보다 바깥에 있을 수 있어 벽 번호 대신 위치로 찾는다.
+    """
+    d = (math.cos(math.radians(direction)), math.sin(math.radians(direction)))
+    for o in openings:
+        if o["type"] != "window" or o["height_source"] != "default":
+            continue
+        if _angle_diff(2 * o["rotation"], 2 * (direction + 90.0)) > 2 * WALL_FACE_ANGLE:
+            continue
+        c = Point(o["center"])
+        near = room.exterior.interpolate(room.exterior.project(c))
+        depth = _proj((c.x - near.x, c.y - near.y), d)
+        if not -1.0 <= depth <= WINDOW_DEPTH or c.distance(near) > WINDOW_DEPTH:
+            continue
+        mid = e.box[0] + _proj((c.x, c.y), u) - lo
+        frame = _window_frame(e, mid - o["width"] / 2, mid + o["width"] / 2)
+        if frame is None:
+            continue
+        o["sill_height"], o["head_height"] = round(frame[0], 1), round(frame[1], 1)
+        o["height_source"] = "elevation"
+        if o["wall_id"] not in e.wall_ids:
+            e.wall_ids = sorted([*e.wall_ids, o["wall_id"]])
+
+
+def _share_stacked_windows(openings: list[dict[str, Any]]) -> None:
+    """덧벽에 난 창 자리처럼 입면에서 읽은 창 바로 앞뒤에 겹친 창은 같은 높이를 쓴다."""
+    wins = [o for o in openings if o["type"] == "window"]
+    read = [o for o in wins if o["height_source"] == "elevation"]
+    for o in wins:
+        if o["height_source"] != "default":
+            continue
+        t = math.radians(o["rotation"])
+        u, n = (math.cos(t), math.sin(t)), (-math.sin(t), math.cos(t))
+        for r in read:
+            if _angle_diff(2 * o["rotation"], 2 * r["rotation"]) > 2:
+                continue
+            delta = (o["center"][0] - r["center"][0], o["center"][1] - r["center"][1])
+            inside = abs(_proj(delta, u)) <= abs(o["width"] - r["width"]) / 2 + POS_TOL
+            if inside and abs(_proj(delta, n)) <= WINDOW_DEPTH:
+                o["sill_height"], o["head_height"] = r["sill_height"], r["head_height"]
+                o["height_source"] = "elevation"
+                break
 
 
 def _finish_notes(e: Elevation, rid: str, texts: list[tuple[Pt, str]]) -> list[dict[str, Any]]:
