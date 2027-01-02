@@ -24,9 +24,11 @@ from interior3d.plan_parser.ceiling import (
     read_schedule,
     resolve_ceilings,
 )
+from interior3d.plan_parser.ceiling_section import cabinet_height, cove_items, read_coves
 from interior3d.plan_parser.convert import ensure_dxf
 from interior3d.plan_parser.elevations import (
     apply_elevations,
+    ceiling_drop,
     ceiling_step,
     find_elevations,
     room_ceiling,
@@ -51,7 +53,7 @@ from interior3d.plan_parser.walls import PlanGeometry, bbox_filter, polygon_poin
 #: 평면 후보 상자 밖으로 이만큼까지 같은 평면의 도형으로 본다
 CLIP_MARGIN_MM = 1000.0
 
-PARSER_VERSION = "0.4.3"
+PARSER_VERSION = "0.5.0"
 #: 모르는 레이어에 도형이 이만큼 많으면 대응표 보강 안내 (FR-2)
 UNKNOWN_LAYER_MIN = 100
 
@@ -457,8 +459,10 @@ def parse_drawing(
         # 우물천장 (FR-15b)
         def step_of(rid: str, zone: Polygon) -> float | None:
             base = room_by_id[rid]["ceiling_height"]
-            top = ceiling_step(elevs, rid, zone, base)
-            return None if top is None else top - base
+            level = ceiling_step(elevs, rid, zone, base) or ceiling_drop(elevs, rid, zone, base)
+            return None if level is None else level - base
+
+        cove_lights: list[dict[str, Any]] = []
 
         for rid, zone, dz, source in find_zones(m, room_polys, layer_map, notices, step_of):
             r = room_by_id[rid]
@@ -469,6 +473,36 @@ def parse_drawing(
                     "height_source": source,
                 }
             )
+            if dz <= 0:
+                continue
+            # 우물 옆면의 간접조명 단 (FR-15g)
+            coves, conflict = read_coves(elevs, rid, zone, r["ceiling_height"], r["ceiling_height"] + dz)
+            if conflict:
+                notices.add(
+                    "PLAN-048",
+                    "warn",
+                    f"{r['name']}: 마주 보는 입면도에서 간접조명 단의 치수가 서로 다릅니다. 먼저 찾은 입면도의 치수를 썼습니다.",
+                    rid,
+                )
+            parts, cove_lamps = cove_items(coves, zone, r["ceiling_height"] + dz)
+            for outline, lo, hi in parts:
+                r.setdefault("ceiling_parts", []).append(
+                    {
+                        "outline": polygon_points(outline),
+                        "bottom": round(lo, 1),
+                        "top": round(hi, 1),
+                        "height_source": "elevation",
+                    }
+                )
+            cove_lights.extend({**lamp, "room_id": rid} for lamp in cove_lamps)
+            if coves:
+                notices.add(
+                    "PLAN-049",
+                    "info",
+                    f"{r['name']}: 입면도 단면에서 우물천장 {len(coves)}변의 간접조명 단을 읽었습니다"
+                    f" (조명 {len(cove_lamps)}줄).",
+                    rid,
+                )
 
         # 붙박이 (FR-13a), 가구·에어컨 (FR-13·14)
         f_texts = [
@@ -515,6 +549,7 @@ def parse_drawing(
             notices,
             _spec_texts(choice, layer_map),
             geometry.wall_union,
+            lambda rect, rotation: cabinet_height(elevs, _room_of(rect.centroid, room_polys), rect, rotation),
         )
         found_f.sort(key=lambda f: sort_key_min_yx(f["_rect"]))
         for n, f in enumerate(found_f, start=1):
@@ -535,6 +570,8 @@ def parse_drawing(
         found_l = find_lights(
             m, room_polys, ceilings, zones, read_schedule(drawing.layouts), pp, ceiling, notices
         )
+        k = int(_cove_kelvin(found_l, pp))
+        found_l += [{**li, "color_temp_k": k} for li in cove_lights]
         found_l.sort(key=lambda x: (round(x["position"][1]), round(x["position"][0])))
         for n, li in enumerate(found_l, start=1):
             lights_out.append({"id": make_id("light", n), **li})
@@ -624,6 +661,12 @@ def parse_drawing(
         f"{s.layout}:{s.title or s.kind}": sorted({f for v in s.viewports for f in v.frozen}) for s in sheets
     }
     return ParseResult(scene, drawing, sheets, choice, geometry, notices, frozen, name_sources, reapplied)
+
+
+def _cove_kelvin(lights: list[dict[str, Any]], pp: dict[str, Any]) -> float:
+    """간접조명 색온도: 기호표와 이어지지 않으므로 도면 조명에서 가장 많은 값."""
+    temps = [li["color_temp_k"] for li in lights if li.get("color_temp_k")]
+    return max(set(temps), key=temps.count) if temps else pp.get("default_color_temp_k", 3000)
 
 
 def parse(

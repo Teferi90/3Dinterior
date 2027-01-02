@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "project", "units", "source", "revision", "defaults", "walls", "openings", "rooms", "furniture", "builtins", "elevations", "cameras", "render", "warnings"],
   "properties": {
-    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$", "description": "MAJOR.MINOR. 이 스키마는 1.x (1.1: 회사 도면 그대로 읽기, 1.2: 조명·마감 메모, 1.3: 다시 해석한 장면의 리비전 번호)" },
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$", "description": "MAJOR.MINOR. 이 스키마는 1.x (1.1: 회사 도면 그대로 읽기, 1.2: 조명·마감 메모, 1.3: 다시 해석한 장면의 리비전 번호, 1.4: 천장 단면 부재·간접조명)" },
     "project": {
       "type": "object",
       "additionalProperties": false,
@@ -129,7 +129,7 @@
         "ceiling_source": { "$ref": "#/$defs/value_source" },
         "ceiling_zones": {
           "type": "array",
-          "description": "우물천장·단차 영역과 높이 (도면 표시 방식 확인 전이라 1단계 해석기는 아직 채우지 않음)",
+          "description": "우물천장·내림천장·커튼박스처럼 높이가 다른 천장 영역. height는 실 천장고보다 낮아도 됨. 영역이 겹치면 작은 쪽이 큰 쪽 안에 완전히 들어 있어야 하고, 겹친 곳은 작은 쪽 높이 (1.4)",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -137,6 +137,21 @@
             "properties": {
               "outline": { "$ref": "#/$defs/polygon" },
               "height": { "$ref": "#/$defs/length" },
+              "height_source": { "$ref": "#/$defs/value_source" }
+            }
+          }
+        },
+        "ceiling_parts": {
+          "type": "array",
+          "description": "천장 단면의 부재 (1.4): 간접조명 단의 선반·턱·막음. outline을 bottom부터 top까지 채운 덩어리이고 마감은 실의 천장 마감",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["outline", "bottom", "top", "height_source"],
+            "properties": {
+              "outline": { "$ref": "#/$defs/polygon" },
+              "bottom": { "$ref": "#/$defs/length" },
+              "top": { "$ref": "#/$defs/length" },
               "height_source": { "$ref": "#/$defs/value_source" }
             }
           }
@@ -238,9 +253,10 @@
       "required": ["id", "kind", "position"],
       "properties": {
         "id": { "type": "string", "pattern": "^L-[0-9]{3,}$" },
-        "kind": { "enum": ["downlight", "ceiling_light", "pendant", "wall_light", "line_light", "other"], "description": "블록 크기·모양으로 분류" },
+        "kind": { "enum": ["downlight", "ceiling_light", "pendant", "wall_light", "line_light", "cove_light", "other"], "description": "블록 크기·모양으로 분류. cove_light = 간접조명 단 안에서 위를 비추는 줄 조명 (1.4)" },
         "position": { "$ref": "#/$defs/point3", "description": "z는 천장 아랫면(천장 조명) 또는 설치 높이" },
         "size_mm": { "type": "array", "prefixItems": [{ "$ref": "#/$defs/length" }, { "$ref": "#/$defs/length" }], "minItems": 2, "maxItems": 2 },
+        "rotation": { "$ref": "#/$defs/rotation", "description": "size_mm 첫 값 방향의 회전. 없으면 0 (1.4)" },
         "room_id": { "type": "string" },
         "schedule_code": { "type": "string", "description": "조명 기호표 기호 (예: L1). 대응을 못 찾으면 없음" },
         "label": { "type": "string", "description": "기호표 제품명" },

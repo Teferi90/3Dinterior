@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from interior3d.library import Library, Resolved
 
 PRESETS_PATH = Path(__file__).with_name("presets.toml")
-PLAN_VERSION = "0.3.1"
+PLAN_VERSION = "0.4.0"
 SENSOR_MM = 36.0  # Blender 기본 센서 폭 = 35mm 환산 초점거리 기준
 
 #: preview = 검수 대기 에셋도 쓰고 경량 모델, final = 승인된 에셋만 쓰고 렌더용 모델
@@ -219,6 +219,15 @@ def _cap(buf: _MeshBuf, poly: Polygon, z: float, up: bool, mat: str) -> None:
     for tri in _triangles(poly):
         pts = [(x, y, z) for x, y in tri]
         buf.face(pts if up else pts[::-1], mat)
+
+
+def _prism(buf: _MeshBuf, poly: Polygon, lo: float, hi: float, mat: str) -> None:
+    """다각형을 lo~hi로 채운 닫힌 덩어리."""
+    _cap(buf, poly, lo, False, mat)
+    _cap(buf, poly, hi, True, mat)
+    ring = list(poly.exterior.coords)[:-1]
+    for a, b in zip(ring, ring[1:] + ring[:1], strict=True):
+        buf.face([(a[0], a[1], lo), (b[0], b[1], lo), (b[0], b[1], hi), (a[0], a[1], hi)], mat)
 
 
 def _ccw(outline: list[list[float]]) -> list[tuple[float, float]]:
@@ -441,7 +450,8 @@ def _local(cx: float, cy: float, rot: float, u: float, v: float, z: float) -> Ve
 
 
 def _room(r: dict[str, Any]) -> list[MeshItem]:
-    """바닥(Z=0, 위를 봄)과 천장(Z=천장고, 아래를 봄). 우물천장은 그 영역만 올리고 옆면 (FR-8)."""
+    """바닥(Z=0, 위를 봄)과 천장(Z=천장고, 아래를 봄). 우물천장·내림천장은 그 영역만 옮기고 옆면,
+    간접조명 단의 선반·턱은 천장 마감의 덩어리 (FR-8)."""
     poly = orient(Polygon(r["outline"]), sign=1.0)
     floor = _MeshBuf()
     _cap(floor, poly, 0.0, True, r["finishes"]["floor"])
@@ -453,20 +463,29 @@ def _room(r: dict[str, Any]) -> list[MeshItem]:
         for z in r.get("ceiling_zones", [])
     ]
     zones = [(z, h) for z, h in zones if isinstance(z, Polygon) and not z.is_empty and z.area > 1.0]
+    zones.sort(key=lambda zh: -zh[0].area)  # 안쪽 영역이 바깥 영역보다 뒤에 오게
     main = poly
     for z, _ in zones:
         main = main.difference(z)
     for part in getattr(main, "geoms", [main]):
         if isinstance(part, Polygon) and part.area > 1.0:
             _cap(ceil, orient(part, sign=1.0), ch, False, cmat)
-    for z, zh in zones:
-        _cap(ceil, z, zh, False, cmat)
-        lo, hi = sorted((ch, zh))
+    for k, (z, zh) in enumerate(zones):
+        around = next((h for o, h in reversed(zones[:k]) if o.buffer(1.0).contains(z)), ch)
+        inner = shapely.unary_union([o for o, _ in zones[k + 1 :]])
+        rest = z.difference(inner)
+        for part in getattr(rest, "geoms", [rest]):
+            if isinstance(part, Polygon) and part.area > 1.0:
+                _cap(ceil, orient(part, sign=1.0), zh, False, cmat)
+        lo, hi = sorted((around, zh))
         ring = list(z.exterior.coords)[:-1]
         for i, a in enumerate(ring):
             b = ring[(i + 1) % len(ring)]
-            # 우물 안쪽에서 보이게 (반시계 외곽 → 안쪽을 향하도록 뒤집음)
-            ceil.face([(b[0], b[1], lo), (a[0], a[1], lo), (a[0], a[1], hi), (b[0], b[1], hi)], cmat)
+            # 우물은 안쪽에서, 내림천장은 바깥에서 보이게 (반시계 외곽 기준)
+            side = [(b[0], b[1], lo), (a[0], a[1], lo), (a[0], a[1], hi), (b[0], b[1], hi)]
+            ceil.face(side if zh > around else side[::-1], cmat)
+    for c in r.get("ceiling_parts") or []:
+        _prism(ceil, orient(Polygon(c["outline"]), sign=1.0), c["bottom"], c["top"], cmat)
     zinfo = [{"height": m(h), "area_m2": round(z.area / 1e6, 4)} for z, h in zones]
     return [
         floor.item(f"{r['id']}_floor", "Rooms", label=r["name"], room_id=r["id"]),
@@ -892,6 +911,7 @@ _LAMP_SHAPE = {
     "wall_light": "point",
     "downlight": "area_disk",
     "line_light": "area_rect",
+    "cove_light": "area_rect",
 }
 
 
@@ -916,13 +936,16 @@ def _lights(data: dict[str, Any], lp: dict[str, Any], look: dict[str, Any]) -> l
         return round(1 / ((1 - a) / k + a / look["white_balance_k"]))
 
     def watt(lamp: dict[str, Any]) -> float:
+        if lamp["kind"] == "cove_light":
+            return lp["cove_light_w_m"] * m(max(lamp.get("size_mm") or (1000, 0)))
         return lp.get(lamp["kind"], lp["ceiling_light"])
 
     where = {lamp["id"]: room_of(lamp) for lamp in lamps}
     total: dict[str | None, float] = {}
     for lamp in lamps:
         rid = where[lamp["id"]]
-        total[rid] = total.get(rid, 0.0) + watt(lamp)
+        if lamp["kind"] != "cove_light":  # 간접조명은 바닥을 직접 비추지 않아 실 밝기 계산에서 뺌
+            total[rid] = total.get(rid, 0.0) + watt(lamp)
     boost = {
         r["id"]: max(1.0, lp["room_w_m2"] * p.area / 1e6 / total[r["id"]])
         for r, p in rooms
@@ -934,10 +957,22 @@ def _lights(data: dict[str, Any], lp: dict[str, Any], look: dict[str, Any]) -> l
         sx, sy = lamp.get("size_mm") or (100, 100)
         kind = lamp["kind"]
         k = kelvin(lamp.get("color_temp_k"))
-        drop = {"pendant": lp["pendant_drop_mm"], "wall_light": 0}.get(kind, 5)
-        energy = round(watt(lamp) * boost.get(where[lamp["id"]], 1.0) * scale, 3)
+        drop = {"pendant": lp["pendant_drop_mm"], "wall_light": 0, "cove_light": 0}.get(kind, 5)
+        cove = kind == "cove_light"
+        energy = round(watt(lamp) * (1.0 if cove else boost.get(where[lamp["id"]], 1.0)) * scale, 3)
         shape = _LAMP_SHAPE.get(kind, "area_square")
-        out.append(LightItem(lamp["id"], shape, (m(x), m(y), m(z - drop)), (m(sx), m(sy)), energy, k))
+        out.append(
+            LightItem(
+                lamp["id"],
+                shape,
+                (m(x), m(y), m(z - drop)),
+                (m(sx), m(sy)),
+                energy,
+                k,
+                # 간접조명은 위를 비춘다 (X축으로 뒤집은 뒤 길이 방향으로 돌림)
+                rotation=(180.0 if cove else 0.0, 0.0, float(lamp.get("rotation") or 0.0)),
+            )
+        )
     for r, p in rooms:
         if total.get(r["id"]):
             continue

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from make_test_dxf import (
+    ELEV_LAYER,
     Builder,
     Opening,
     Sheet,
@@ -428,3 +429,111 @@ def test_ceiling_well_height_from_elevation(run, top, label, height, source) -> 
     zones = s["rooms"][0].get("ceiling_zones", [])
     assert s["rooms"][0]["ceiling_height"] == 2400
     assert [(z["height"], z["height_source"]) for z in zones] == ([(height, source)] if height else [])
+
+
+# ---------------------------------------------------------------- 천장 단면 (FR-15g): 간접조명 단, 커튼박스, 내림천장
+
+
+def _sectioned(
+    rects: list[tuple], lamps: list[tuple] = (), marks: list[list] = (), well: bool = True
+) -> Builder:
+    """A 입면(북쪽 벽, 가로축 = X)에 단면 사각형 (x0, x1, 아래, 위)과 조명 십자 블록 (x, z)을 그린 거실."""
+    b = _room()
+    layer = b.ensure_layer("c-door")
+    if well:
+        b.msp.add_lwpolyline(_rect(1500, 1200, 3600, 2800), close=True, dxfattribs={"layer": layer})
+    for pts in marks:
+        b.msp.add_lwpolyline(pts, close=len(pts) > 2, dxfattribs={"layer": layer})
+    vp = _plan_sheet(b, (-1500, -1500, 6500, 5500))
+    _room_label(b, vp, (2500, 500), "거실")
+    items = {"A": [((x0, 4000), (x1, 4000), lo, hi) for x0, x1, lo, hi in rects]}
+    _elevation_sheet(b, (0, -40000), (0, 0, 5000, 4000), 2400, items, title="입면도 거실")
+    sheet = b.sheets[-1]
+    view = sheet.viewports[0]
+    mark = b.doc.blocks.new("lamp-mark")
+    mark.add_line((-27, 0), (27, 0))
+    mark.add_line((0, -30), (0, 30))
+
+    def draw(layout) -> None:
+        for x, z in lamps:
+            at = (view.to_paper((x, 4000))[0], view.center[1] + view.height / 2 + 1500 + z)
+            layout.add_blockref("lamp-mark", at, dxfattribs={"layer": ELEV_LAYER})
+
+    sheet.draw.append(draw)
+    return b
+
+
+WELL = (1500, 3600, 2400, 2895)
+LEDGE = [
+    (1500, 1590, 2400, 2409),  # 아래 선반
+    (1570, 1590, 2400, 2450),  # 턱
+    (1500, 2050, 2495, 2515),  # 위 선반
+    (2030, 2050, 2495, 2565),
+    (1500, 1960, 2515, 2895),  # 위 선반 위의 막음
+]
+
+
+def test_cove_ledges_and_lights_from_section(run) -> None:
+    """입면 단면의 선반·턱·막음은 그 변에만 만들고, 조명은 십자 기호가 있는 홈에만 둔다."""
+    s = run(_sectioned([WELL, *LEDGE], lamps=[(1540, 2434)]))
+    parts = {
+        (*(round(v) for v in Polygon(p["outline"]).bounds), p["bottom"], p["top"])
+        for p in s["rooms"][0]["ceiling_parts"]
+    }
+    assert parts == {
+        (1500, 1200, 1590, 2800, 2400, 2409),
+        (1570, 1200, 1590, 2800, 2409, 2450),
+        (1500, 1200, 2050, 2800, 2495, 2515),
+        (2030, 1200, 2050, 2800, 2515, 2565),
+        (1500, 1200, 1960, 2800, 2515, 2895),
+    }
+    (lamp,) = [li for li in s["lights"] if li["kind"] == "cove_light"]
+    assert lamp["position"] == [1535, 2000, 2434] and lamp["size_mm"][0] == 1600 and lamp["rotation"] == 90
+    assert "PLAN-049" in _codes(s) and "PLAN-048" not in _codes(s)
+
+
+def test_shelf_without_lip_is_not_a_cove(run) -> None:
+    """턱이 없는 선은 간접조명 단으로 읽지 않는다."""
+    s = run(_sectioned([WELL, (1500, 1590, 2400, 2409), (1500, 2050, 2495, 2515)], lamps=[(1540, 2434)]))
+    assert s["rooms"][0]["ceiling_zones"][0]["height"] == 2895
+    assert "ceiling_parts" not in s["rooms"][0] and not s.get("lights")
+
+
+def test_wall_recess_and_bar_lights(run) -> None:
+    """벽과 천장도 선 사이의 좁은 띠는 입면에 솟은 상자가 있을 때 커튼박스. 바 조명은 그 안의 것만 읽는다."""
+    line = [[(200, 0), (200, 4000)]]
+    b = _sectioned([(0, 200, 2400, 2550)], marks=line, well=False)
+    b.ensure_layer("조명")
+    for x in (80, 3000):
+        b.msp.add_lwpolyline(_rect(x, 1000, x + 30, 2200), close=True, dxfattribs={"layer": "조명"})
+    s = run(b)
+    (zone,) = s["rooms"][0]["ceiling_zones"]
+    assert zone["height"] == 2550 and _bounds(zone) == [0, 0, 200, 4000]
+    (bar,) = s["lights"]
+    assert bar["kind"] == "line_light" and bar["position"] == [95, 1600, 2550]
+
+
+def test_wall_line_without_elevation_is_ignored(run) -> None:
+    """입면도로 확인되지 않는 벽 쪽 띠는 만들지 않는다."""
+    s = run(_sectioned([], marks=[[(200, 0), (200, 4000)]], well=False))
+    assert "ceiling_zones" not in s["rooms"][0]
+
+
+def test_dropped_ceiling_around_well(run) -> None:
+    """우물을 둘러싼 내림천장은 입면의 낮은 단 높이로 읽고, 우물은 그 안에 남는다."""
+    plate = [[(1000, 400), (4200, 400), (4200, 3600), (1000, 3600)]]
+    s = run(_sectioned([WELL, (1000, 4200, 2355, 2400)], marks=plate))
+    assert sorted(z["height"] for z in s["rooms"][0]["ceiling_zones"]) == [2355, 2895]
+
+
+def test_tv_stand_height_from_elevation(run) -> None:
+    """TV장 높이는 그 벽 입면에 그린 상자에서 읽는다."""
+    b = _sectioned([(980, 3620, 0, 430)], well=False)
+    _box(b, "FUR", 1000, 3490, 3600, 3990)
+    _box(b, "FUR", 1600, 3660, 3000, 3700)
+    b.ensure_layer("0")
+    b.msp.add_text("55인치tv", height=100, dxfattribs={"layer": "0", "insert": (2000, 3300)})
+    s = run(b)
+    stand = next(f for f in s["furniture"] if f["label"] == "TV장")
+    tv = next(f for f in s["furniture"] if f["label"] == "55인치tv")
+    assert stand["size"][2] == 430 and stand["size_source"] == "elevation" and tv["position"][2] == 430

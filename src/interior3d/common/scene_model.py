@@ -21,7 +21,7 @@ from shapely.geometry import LinearRing
 
 from interior3d.common.settings import REPO_ROOT
 
-SCHEMA_VERSION = "1.3"
+SCHEMA_VERSION = "1.4"
 SCHEMA_DIR = REPO_ROOT / "schemas"
 
 Num = int | float
@@ -120,6 +120,13 @@ class CeilingZone(_Model):
     height_source: ValueSource
 
 
+class CeilingPart(_Model):
+    outline: Polygon
+    bottom: Num
+    top: Num
+    height_source: ValueSource
+
+
 class Finishes(_Model):
     floor: str
     wall: str
@@ -143,6 +150,7 @@ class Room(_Model):
     ceiling_height: Num
     ceiling_source: ValueSource
     ceiling_zones: list[CeilingZone] | None = None
+    ceiling_parts: list[CeilingPart] | None = None
     finishes: Finishes
     lighting_preset: Literal["day", "evening", "warm", "cool"] = "day"
     finish_notes: list[FinishNote] | None = None
@@ -193,9 +201,10 @@ class Elevation(_Model):
 
 class Light(_Model):
     id: str
-    kind: Literal["downlight", "ceiling_light", "pendant", "wall_light", "line_light", "other"]
+    kind: Literal["downlight", "ceiling_light", "pendant", "wall_light", "line_light", "cove_light", "other"]
     position: Point3
     size_mm: tuple[Num, Num] | None = None
+    rotation: Num | None = None
     room_id: str | None = None
     schedule_code: str | None = None
     label: str | None = None
@@ -378,6 +387,10 @@ def _polygons(s: dict[str, Any]) -> list[tuple[str, list]]:
         out += [
             (f"{r['id']}.ceiling_zones[{i}]", z["outline"])
             for i, z in enumerate(r.get("ceiling_zones") or [])
+        ]
+        out += [
+            (f"{r['id']}.ceiling_parts[{i}]", c["outline"])
+            for i, c in enumerate(r.get("ceiling_parts") or [])
         ]
     return out
 

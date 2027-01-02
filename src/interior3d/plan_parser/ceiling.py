@@ -9,8 +9,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from shapely.geometry import Point, Polygon
+from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.polygon import orient
+from shapely.ops import polygonize, unary_union
 
 from interior3d.common.warnings import Notices
 from interior3d.plan_parser.layer_map import LayerMap
@@ -110,6 +111,54 @@ def offset_value(text: str, layer_map: LayerMap) -> float | None:
     return None
 
 
+RECESS_MAX_W = 400.0  # 벽에 붙은 커튼박스·간접조명 자리의 최대 폭
+RECESS_MIN_L = 600.0
+
+
+def _wall_recesses(model: SpaceData, rooms: dict[str, Polygon]) -> list[tuple[str, Polygon, str]]:
+    """닫히지 않은 `ceiling_marks` 선이 벽과 함께 막는 좁은 띠 (커튼박스, 벽 쪽 간접조명 자리)."""
+    closed = {p.handle for p in model.polys if p.role == "ceiling_marks"}
+    lines = [
+        (_longer(s.a, s.b, 2.0), s.handle)
+        for s in model.segments
+        if s.role == "ceiling_marks" and not s.in_block and s.length > 1.0 and s.handle not in closed
+    ]
+    out = []
+    for rid, room in rooms.items():
+        near = room.buffer(5.0)
+        mine = [(g, h) for g, h in lines if near.contains(g)]
+        if not mine:
+            continue
+        for face in polygonize(unary_union([room.exterior, *(g for g, _ in mine)])):
+            a, b = _sides(face)
+            if b > RECESS_MAX_W or a < RECESS_MIN_L or face.intersection(room.exterior).length < 0.3 * a:
+                continue
+            handle = next((h for g, h in mine if g.buffer(1.0).intersection(face).length > 100), "")
+            out.append((rid, face, handle))
+    return out
+
+
+def _longer(a: Pt, b: Pt, by: float) -> LineString:
+    """양 끝을 by만큼 늘인 선 (벽면에 조금 못 미친 끝을 붙이기 위함)."""
+    d = math.dist(a, b)
+    ux, uy = (b[0] - a[0]) / d * by, (b[1] - a[1]) / d * by
+    return LineString([(a[0] - ux, a[1] - uy), (b[0] + ux, b[1] + uy)])
+
+
+def _sides(poly: Polygon) -> tuple[float, float]:
+    """최소 외접 사각형의 (긴 변, 짧은 변)."""
+    r = list(poly.minimum_rotated_rectangle.exterior.coords)
+    a, b = math.dist(r[0], r[1]), math.dist(r[1], r[2])
+    return max(a, b), min(a, b)
+
+
+def _clashes(a: Polygon, b: Polygon) -> bool:
+    """같은 영역이거나 일부만 겹치는가 (한쪽이 다른 쪽 안에 있으면 아님)."""
+    common = a.intersection(b).area
+    small, big = sorted((a.area, b.area))
+    return common > 0.01 * small and (common < 0.99 * small or small > 0.95 * big)
+
+
 def find_zones(
     model: SpaceData,
     rooms: dict[str, Polygon],
@@ -119,11 +168,26 @@ def find_zones(
 ) -> list[tuple[str, Polygon, float, str]]:
     """`ceiling_marks` 닫힌 외곽 안에 `+숫자` 문자 → (실 id, 영역, 높이 차, 출처 plan|elevation).
 
-    숫자가 없는 외곽은 `step_of`(입면도에서 읽은 높이 차)가 있을 때만 쓰고, 없으면 무시.
+    숫자가 없는 외곽과 벽에 붙은 띠는 `step_of`(입면도에서 읽은 높이 차, 내림이면 음수)가 있을 때만 쓰고,
+    없으면 무시. 영역끼리는 안팎으로만 겹칠 수 있다.
     """
     texts = [(t, offset_value(t.text, layer_map)) for t in model.texts]
     texts = [(t, v) for t, v in texts if v is not None]
-    out = []
+    out: list[tuple[str, Polygon, float, str]] = []
+
+    def from_elevation(rid: str, g: Polygon, handle: str, what: str) -> None:
+        dz = step_of(rid, g)
+        if not dz or any(r == rid and _clashes(z, g) for r, z, *_ in out):
+            return
+        out.append((rid, orient(g, sign=1.0), dz, "elevation"))
+        what = "내림천장" if dz < 0 else what
+        notices.add(
+            "PLAN-047",
+            "info",
+            f"{what}에 높이 문자가 없어 입면도에서 {dz:+,.0f}mm로 읽었습니다.",
+            handle,
+        )
+
     for p in model.polys:
         if p.role != "ceiling_marks" or p.hatch or len(p.points) < 3:
             continue
@@ -133,15 +197,8 @@ def find_zones(
         inside = [v for t, v in texts if g.contains(Point(t.pos))]
         if not inside:
             rid = next((r for r, poly in rooms.items() if poly.buffer(1.0).contains(g)), None)
-            dz = step_of(rid, g) if rid else None
-            if rid and dz and not any(r == rid and z.intersects(g) for r, z, *_ in out):
-                out.append((rid, orient(g, sign=1.0), dz, "elevation"))
-                notices.add(
-                    "PLAN-047",
-                    "info",
-                    f"우물천장 외곽에 높이 문자가 없어 입면도에서 +{dz:,.0f}mm로 읽었습니다.",
-                    p.handle,
-                )
+            if rid:
+                from_elevation(rid, g, p.handle, "우물천장")
             continue
         hits = [(r, poly.intersection(g).area) for r, poly in rooms.items()]
         hits = [(r, a) for r, a in hits if a > 0.1 * g.area]
@@ -160,7 +217,15 @@ def find_zones(
         if zone.geom_type != "Polygon":
             continue
         out.append((rid, orient(zone, sign=1.0), max(inside), "plan"))
+    for rid, face, handle in _wall_recesses(model, rooms):
+        from_elevation(rid, face, handle, "벽 쪽 천장 홈(커튼박스)")
     return out
+
+
+def zone_offset(rid: str | None, p: Pt, zones: list[tuple[str, Polygon, float]]) -> float | None:
+    """점이 들어 있는 가장 작은 천장 영역의 높이 차 (영역 밖이면 None)."""
+    hits = [(z.area, dz) for r, z, dz in zones if r == rid and z.contains(Point(p))]
+    return min(hits)[1] if hits else None
 
 
 # ---------------------------------------------------------------- 조명
@@ -228,6 +293,28 @@ def read_schedule(layouts: list[SpaceData]) -> list[ScheduleRow]:
     return rows
 
 
+BAR_W = (15.0, 60.0)
+BAR_MIN_L = 300.0
+
+
+def _light_bars(model: SpaceData) -> list[tuple[Pt, float, float, str]]:
+    """조명 레이어에 블록 없이 그린 가는 닫힌 사각형 → (중심, X 크기, Y 크기, 핸들). 축에 나란한 것만."""
+    groups: dict[str, list[Any]] = {}
+    for s in model.segments:
+        if s.role == "lighting" and not s.in_block:
+            groups.setdefault(s.handle, []).append(s)
+    out = []
+    for handle, segs in groups.items():
+        pts = {(round(q[0], 1), round(q[1], 1)) for s in segs for q in (s.a, s.b)}
+        xs, ys = {x for x, _ in pts}, {y for _, y in pts}
+        if len(segs) != 4 or len(pts) != 4 or len(xs) != 2 or len(ys) != 2:
+            continue
+        w, h = max(xs) - min(xs), max(ys) - min(ys)
+        if BAR_W[0] <= min(w, h) <= BAR_W[1] and max(w, h) >= BAR_MIN_L:
+            out.append((((max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2), w, h, handle))
+    return out
+
+
 def find_lights(
     model: SpaceData,
     rooms: dict[str, Polygon],
@@ -253,6 +340,11 @@ def find_lights(
     for ci in model.circles:
         if ci.role == "lighting" and not ci.in_block:
             found.append((ci.center, ci.radius * 2, ci.radius * 2, True, ci.handle))
+    # 바 조명: 천장 턱·커튼박스 영역 안에 낱선으로 그린 가는 사각형. 다른 곳의 것은 높이를 몰라 읽지 않는다
+    for c, w, h, handle in _light_bars(model):
+        rid = next((r for r, poly in rooms.items() if poly.contains(Point(c))), None)
+        if rid and zone_offset(rid, c, zones) is not None:
+            found.append((c, w, h, False, handle))
     out = []
     unmatched = 0
     for c, w, h, round_, _handle in found:
@@ -265,9 +357,8 @@ def find_lights(
                 break
         rid = next((r for r, poly in rooms.items() if poly.contains(Point(c))), None)
         z = ceilings.get(rid, default_ceiling) if rid else default_ceiling
-        for zr, zp, dz in zones:
-            if zr == rid and zp.contains(Point(c)):
-                z = ceilings.get(rid, default_ceiling) + dz
+        if rid and (dz := zone_offset(rid, c, zones)) is not None:
+            z = ceilings.get(rid, default_ceiling) + dz
         item: dict[str, Any] = {
             "kind": kind,
             "position": [round(c[0], 1) + 0.0, round(c[1], 1) + 0.0, round(z, 1)],

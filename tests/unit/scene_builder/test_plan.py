@@ -378,3 +378,53 @@ def test_day_lamps_lean_to_white_balance() -> None:
         data["render"]["lighting_preset"] = preset
         temps[preset] = next(x.color_temp_k for x in build_plan(data).lights if x.name == "L-001")
     assert temps["evening"] == 3000 < temps["day"] < 4400
+
+
+def _living_with_cove() -> dict:
+    s = _example("02-living-kitchen.json")
+    r = s["rooms"][0]
+    ring = lambda a, b, c, d: [[a, b], [c, b], [c, d], [a, d]]  # noqa: E731
+    r["ceiling_zones"] = [
+        {"outline": ring(800, 800, 3700, 3700), "height": 2500, "height_source": "elevation"},
+        {"outline": ring(500, 500, 4000, 4000), "height": 2300, "height_source": "elevation"},
+    ]
+    r["ceiling_parts"] = [
+        {"outline": ring(800, 800, 3700, 900), "bottom": 2300, "top": 2320, "height_source": "elevation"}
+    ]
+    s["lights"] = [
+        {
+            "id": "L-001",
+            "kind": "cove_light",
+            "position": [2250, 850, 2340],
+            "size_mm": [2900, 40],
+            "rotation": 0,
+            "room_id": "R-001",
+        }
+    ]
+    return s
+
+
+def test_nested_ceiling_zones_and_parts() -> None:
+    """안쪽 우물은 바깥 내림천장에서 올라가고, 내림천장 면은 우물 자리를 비운다. 간접조명 단은 덩어리로 더해진다."""
+    ceil = build_plan(_living_with_cove()).mesh("R-001_ceiling")
+    area: dict[float, float] = {}
+    sides = set()
+    for f in ceil.faces:
+        pts = [ceil.verts[i] for i in f]
+        zs = sorted({round(p[2], 3) for p in pts})
+        if len(zs) == 1:
+            area[zs[0]] = area.get(zs[0], 0.0) + Polygon([p[:2] for p in pts]).area
+        else:
+            sides.add(tuple(zs))
+    assert area[2.5] == pytest.approx(2.9**2, abs=0.01)
+    assert area[2.3] == pytest.approx(3.5**2 - 2.9**2 + 2.9 * 0.1, abs=0.01)
+    assert area[2.35] == pytest.approx(4.5**2 - 3.5**2, abs=0.01)
+    assert sides == {(2.3, 2.5), (2.3, 2.35), (2.3, 2.32)}
+
+
+def test_cove_light_shines_up() -> None:
+    """간접조명은 위를 비추고, 실 바닥 밝기를 맡는 조명으로 세지 않는다."""
+    lights = {li.name: li for li in build_plan(_living_with_cove()).lights}
+    cove = lights["L-001"]
+    assert cove.rotation == (180.0, 0.0, 0.0) and cove.location == (2.25, 0.85, 2.34) and cove.energy_w > 0
+    assert "R-001_light" in lights
