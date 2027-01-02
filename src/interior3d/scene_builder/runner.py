@@ -14,6 +14,7 @@ from typing import Any
 from interior3d.common.scene_model import load_scene
 from interior3d.common.settings import Settings
 from interior3d.library import Library
+from interior3d.scene_builder import bundle as bundles
 from interior3d.scene_builder.plan import BuildPlan, Mode, build_plan, write_plan
 
 MAIN = Path(__file__).with_name("blender") / "main.py"
@@ -39,6 +40,7 @@ class AssembleOutcome:
     objects: list[dict[str, Any]]
     absolute_paths: list[str] = field(default_factory=list)
     seconds: dict[str, float] = field(default_factory=dict)
+    bundle_dir: Path | None = None
 
     @property
     def object_names(self) -> list[str]:
@@ -57,8 +59,10 @@ def default_blender(env: dict[str, str]) -> str | None:
     return str(pick) if pick else None
 
 
-def blender_command(settings: Settings | None = None, env: dict[str, str] | None = None) -> list[str]:
-    """Blender 실행 명령 앞부분.
+def blender_command(
+    settings: Settings | None = None, env: dict[str, str] | None = None, script: Path = MAIN
+) -> list[str]:
+    """Blender 실행 명령 앞부분. script는 Blender 안에서 돌릴 파일.
 
     설정 `paths.blender_bin` > `BLENDER_BIN` > PATH의 blender > Windows 기본 설치 위치 > bpy가 있는 Python.
     """
@@ -73,12 +77,12 @@ def blender_command(settings: Settings | None = None, env: dict[str, str] | None
             "--python-exit-code",
             "1",
             "--python",
-            str(MAIN),
+            str(script),
             "--",
         ]
     py = get("blender_python") or env.get("BLENDER_PYTHON")
     if py:
-        return [py, str(MAIN)]
+        return [py, str(script)]
     raise BlenderError(
         "Blender를 찾지 못했습니다. Blender 5.2 LTS를 설치해 주세요. 기본 위치(C:\\Program Files\\Blender Foundation)가 "
         "아닌 곳에 설치했다면 설정의 Blender 경로(paths.blender_bin)를 적어 주세요."
@@ -103,6 +107,12 @@ def _run(cmd: list[str], timeout: int) -> None:
         raise BlenderError("Blender 실행이 실패했습니다. 기록을 확인해 주세요.", tail)
 
 
+def preview_engine(settings: Settings | None) -> str:
+    """미리보기 엔진 이름 (설정 render.preview_engine: WORKBENCH | EEVEE)."""
+    name = settings.get("render", "preview_engine", "WORKBENCH") if settings is not None else "WORKBENCH"
+    return "BLENDER_EEVEE" if str(name).upper() == "EEVEE" else "BLENDER_WORKBENCH"
+
+
 def assemble(
     scene: Path | dict[str, Any],
     out_blend: Path | None,
@@ -113,8 +123,10 @@ def assemble(
     library: Library | None = None,
     mode: Mode = "preview",
     timeout: int = DEFAULT_TIMEOUT_S,
+    bundle: Path | None = None,
+    engine: str | None = None,
 ) -> AssembleOutcome:
-    """장면 명세 → .blend(+ 미리보기 PNG). previews는 {카메라 id 또는 'overview': PNG 경로}."""
+    """장면 명세 → .blend(+ 미리보기 PNG, 렌더 묶음). previews는 {카메라 id 또는 'overview': PNG 경로}."""
     data = load_scene(Path(scene)).to_dict() if not isinstance(scene, dict) else scene
     plan = build_plan(data, library=library, mode=mode)
     previews = previews or {}
@@ -128,13 +140,21 @@ def assemble(
             str(result_path),
             "--width",
             str(width),
+            "--engine",
+            engine or preview_engine(settings),
         ]
+        if bundle is not None:
+            cmd += ["--bundle", str(bundles.prepare(bundle).resolve())]
+            if library is not None:
+                cmd += ["--library", str(library.root.resolve())]
         if out_blend is not None:
             cmd += ["--blend", str(Path(out_blend).resolve())]
         for cam, path in previews.items():
             cmd += ["--png", f"{cam}={Path(path).resolve()}"]
         _run(cmd, timeout)
         result = json.loads(result_path.read_text(encoding="utf-8"))
+    if bundle is not None:
+        bundles.finish(bundle, result["bundle_files"], data, settings)
     return AssembleOutcome(
         plan=plan,
         blend_path=Path(out_blend) if out_blend is not None else None,
@@ -145,6 +165,7 @@ def assemble(
             "build": result.get("build_seconds", 0.0),
             **{r["camera"]: r["seconds"] for r in result["renders"]},
         },
+        bundle_dir=Path(bundle) if bundle is not None else None,
     )
 
 
@@ -166,6 +187,8 @@ def render_previews(
             str(result_path),
             "--width",
             str(width),
+            "--engine",
+            preview_engine(settings),
         ]
         for cam, path in previews.items():
             cmd += ["--png", f"{cam}={Path(path).resolve()}"]

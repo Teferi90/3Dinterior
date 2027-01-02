@@ -24,7 +24,7 @@
 2. [에셋 생성기](docs/modules/02-asset-generator.md): 메이커 사진 → 3D 가구(Tripo API), 마감재 재질
 3. [에셋 라이브러리](docs/modules/03-asset-library.md): 승인된 에셋 저장·검색
 4. [장면 조립기](docs/modules/04-scene-assembler.md): 장면 명세 + 라이브러리 → Blender 장면
-5. [클라우드 렌더 연동](docs/modules/05-cloud-render.md): RunPod GPU로 투시도 렌더
+5. [최종 렌더](docs/modules/05-cloud-render.md): 사무실 PC GPU로 투시도 렌더 (부족하면 RunPod)
 6. [비교 이미지 합성](docs/modules/06-compare-image.md): 수정 전·후 나란히 비교 이미지
 7. [운영 화면](docs/modules/07-web-console.md): 디자이너용·상담용 웹 화면
 8. [프로젝트 관리자](docs/modules/08-project-manager.md): 진행 단계 관리·재실행, 프로젝트 정보·변경 이력, 자연어 수정
@@ -34,5 +34,5 @@
 - 3D 프로그램: Blender 5.2 LTS + Python (렌더는 Cycles)
 - 도면 읽기: ODA File Converter 또는 LibreDWG(DWG→DXF) + ezdxf
 - 사진→3D: Tripo API 단일 (Meshy 사용 안 함, Hunyuan3D 사용 금지)
-- 렌더 GPU: RunPod 클라우드
+- 렌더 GPU: 사무실 PC(RTX 3060 Ti) 먼저, 부족하면 RunPod 클라우드
 - 결과물: 투시도(PoC는 가로 1920px로 시작) + 나란히 비교 이미지

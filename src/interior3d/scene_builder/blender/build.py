@@ -8,12 +8,13 @@ from __future__ import annotations
 import math
 import os
 import re
+import shutil
 from typing import Any
 
 import bpy
 from mathutils import Euler, Matrix, Vector
 
-COLLECTIONS = ("Walls", "Openings", "Rooms", "Furniture", "Builtins", "Lights", "Cameras")
+COLLECTIONS = ("Walls", "Openings", "Rooms", "Furniture", "Builtins", "Lights", "Cameras", "Shell")
 
 
 def _srgb_to_linear(c: float) -> float:
@@ -62,12 +63,40 @@ def _materials(specs: dict[str, dict[str, Any]]) -> dict[str, bpy.types.Material
             bsdf.inputs["Roughness"].default_value = sp.get("roughness", 0.5)
             if sp.get("transparent"):
                 bsdf.inputs["Alpha"].default_value = alpha
+                _window_glass(mat)
             if sp.get("textures"):
                 _add_textures(mat, bsdf, sp["textures"])
         mat["finish_code"] = key
         mat["kind"] = sp.get("kind", "")
         out[key] = mat
     return out
+
+
+def _window_glass(mat: bpy.types.Material) -> None:
+    """얇은 창유리: 빛은 그대로 통과하고 비스듬히 볼 때만 반사한다 (굴절 계산이 없어 잡티가 적다)."""
+    tree = mat.node_tree
+    out = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL")
+    clear = tree.nodes.new("ShaderNodeBsdfTransparent")
+    clear.inputs["Color"].default_value = (0.96, 0.98, 0.98, 1.0)
+    gloss = tree.nodes.new("ShaderNodeBsdfAnisotropic")
+    gloss.inputs["Roughness"].default_value = 0.0
+    fresnel = tree.nodes.new("ShaderNodeFresnel")
+    fresnel.inputs["IOR"].default_value = 1.45
+    # 유리 상자의 뒷면은 전반사로 계산되어 햇빛을 막으므로 앞면만 반사한다
+    side = tree.nodes.new("ShaderNodeNewGeometry")
+    front = tree.nodes.new("ShaderNodeMath")
+    front.operation = "SUBTRACT"
+    front.inputs[0].default_value = 1.0
+    tree.links.new(side.outputs["Backfacing"], front.inputs[1])
+    amount = tree.nodes.new("ShaderNodeMath")
+    amount.operation = "MULTIPLY"
+    tree.links.new(fresnel.outputs["Fac"], amount.inputs[0])
+    tree.links.new(front.outputs["Value"], amount.inputs[1])
+    mix = tree.nodes.new("ShaderNodeMixShader")
+    tree.links.new(amount.outputs["Value"], mix.inputs[0])
+    tree.links.new(clear.outputs[0], mix.inputs[1])
+    tree.links.new(gloss.outputs[0], mix.inputs[2])
+    tree.links.new(mix.outputs[0], out.inputs["Surface"])
 
 
 def _add_textures(mat: bpy.types.Material, bsdf: bpy.types.Node, files: dict[str, str]) -> None:
@@ -324,24 +353,14 @@ def _apply_cutters(
     bpy.data.collections.remove(tmp)
 
 
-def kelvin_to_rgb(k: float) -> tuple[float, float, float]:
-    """색온도 → RGB (0~1, 근사식)."""
-    t = k / 100.0
-    r = 255.0 if t <= 66 else 329.698727446 * ((t - 60) ** -0.1332047592)
-    g = (
-        99.4708025861 * math.log(t) - 161.1195681661
-        if t <= 66
-        else 288.1221695283 * ((t - 60) ** -0.0755148492)
-    )
-    b = 255.0 if t >= 66 else (0.0 if t <= 19 else 138.5177312231 * math.log(t - 10) - 305.0447927307)
-    return tuple(min(max(v, 0.0), 255.0) / 255.0 for v in (r, g, b))  # type: ignore[return-value]
-
-
 def _light(lt: dict[str, Any]) -> bpy.types.Object:
     kind = lt["kind"]
     if kind == "point":
         data = bpy.data.lights.new(lt["name"], "POINT")
         data.shadow_soft_size = 0.05
+    elif kind == "sun":
+        data = bpy.data.lights.new(lt["name"], "SUN")
+        data.angle = math.radians(lt["size"][0])
     else:
         data = bpy.data.lights.new(lt["name"], "AREA")
         data.shape = {"area_disk": "DISK", "area_square": "SQUARE", "area_rect": "RECTANGLE"}[kind]
@@ -349,11 +368,69 @@ def _light(lt: dict[str, Any]) -> bpy.types.Object:
         if kind == "area_rect":
             data.size_y = max(lt["size"][1], 0.01)
     data.energy = lt["energy_w"]
-    data.color = kelvin_to_rgb(lt["color_temp_k"])
+    data.use_temperature = True
+    data.temperature = lt["color_temp_k"]
     ob = bpy.data.objects.new(lt["name"], data)
     ob.location = Vector(lt["location"])
     ob.rotation_euler = Euler(tuple(math.radians(a) for a in lt.get("rotation", (0, 0, 0))))
+    if not lt.get("visible", True):
+        ob.visible_camera = ob.visible_glossy = False
     return ob
+
+
+def _world(scene: bpy.types.Scene, lk: dict[str, Any]) -> None:
+    """하늘과 노출 (FR-18, FR-19). 해는 따로 둔 SUN 광원이 맡는다."""
+    world = bpy.data.worlds.new("Sky")
+    scene.world = world
+    world.use_nodes = True
+    tree = world.node_tree
+    sky = tree.nodes.new("ShaderNodeTexSky")
+    sky.sky_type = "MULTIPLE_SCATTERING"
+    sky.sun_disc = False
+    sky.sun_elevation = math.radians(lk["sun_elevation_deg"])
+    sky.sun_rotation = math.radians(90.0 - lk["sun_azimuth_deg"])  # Blender: +Y에서 시계 방향
+    # 지평선 아래는 검게 나오므로, 창밖 아래쪽도 지평선 근처 하늘색으로 채운다
+    coord = tree.nodes.new("ShaderNodeTexCoord")
+    split = tree.nodes.new("ShaderNodeSeparateXYZ")
+    floor = tree.nodes.new("ShaderNodeMath")
+    floor.operation = "MAXIMUM"
+    floor.inputs[1].default_value = 0.03
+    join = tree.nodes.new("ShaderNodeCombineXYZ")
+    tree.links.new(coord.outputs["Generated"], split.inputs["Vector"])
+    tree.links.new(split.outputs["X"], join.inputs["X"])
+    tree.links.new(split.outputs["Y"], join.inputs["Y"])
+    tree.links.new(split.outputs["Z"], floor.inputs[0])
+    tree.links.new(floor.outputs["Value"], join.inputs["Z"])
+    tree.links.new(join.outputs["Vector"], sky.inputs["Vector"])
+    background = next(n for n in tree.nodes if n.type == "BACKGROUND")
+    tree.links.new(sky.outputs["Color"], background.inputs["Color"])
+    background.inputs["Strength"].default_value = lk["sky_strength"]
+    view = scene.view_settings
+    view.view_transform = "AgX"
+    view.look = lk["look"]
+    view.exposure = lk["exposure"]
+    view.use_white_balance = True
+    view.white_balance_temperature = lk["white_balance_k"]
+    view.white_balance_tint = 0.0
+
+
+def _cycles(scene: bpy.types.Scene, q: dict[str, Any], render: dict[str, Any]) -> None:
+    """최종 렌더(Cycles) 설정을 .blend에 저장한다 (FR-21). 장치는 렌더할 때 고른다."""
+    scene.render.engine = "CYCLES"
+    c = scene.cycles
+    c.samples = int(render.get("samples", 256))
+    c.use_denoising = bool(render.get("denoise", True))
+    c.denoiser = "OPENIMAGEDENOISE"
+    c.use_adaptive_sampling = True
+    c.adaptive_threshold = q["adaptive_threshold"]
+    c.max_bounces = q["max_bounces"]
+    c.diffuse_bounces = q["diffuse_bounces"]
+    c.glossy_bounces = q["glossy_bounces"]
+    c.transmission_bounces = q["transmission_bounces"]
+    c.transparent_max_bounces = q["transparent_max_bounces"]
+    c.sample_clamp_indirect = q["clamp_indirect"]
+    c.caustics_reflective = c.caustics_refractive = False
+    c.seed = 0
 
 
 def _camera(c: dict[str, Any]) -> bpy.types.Object:
@@ -393,6 +470,7 @@ def build(plan: dict[str, Any]) -> dict[str, Any]:
     for lt in plan["lights"]:
         ob = _light(lt)
         cols["Lights"].objects.link(ob)
+    _world(scene, plan["lighting"])
     for c in plan["cameras"]:
         ob = _camera(c)
         cols["Cameras"].objects.link(ob)
@@ -402,6 +480,7 @@ def build(plan: dict[str, Any]) -> dict[str, Any]:
     scene.render.resolution_x = int(r.get("width", 1920))
     scene.render.resolution_y = int(r.get("height", 1080))
     scene.render.resolution_percentage = 100
+    _cycles(scene, plan["cycles"], r)
     scene["project_id"] = plan["project_id"]
     scene["revision"] = plan["revision"]
     bpy.context.view_layer.update()
@@ -443,6 +522,33 @@ def save_blend(path: str) -> None:
     bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
 
 
+def save_bundle(folder: str, library_root: str | None) -> list[str]:
+    """렌더 묶음의 `scene.blend`를 저장한다 (FR-22). 함께 복사한 이미지의 상대 경로 목록을 돌려준다.
+
+    라이브러리 이미지는 `library/<kind>/<CODE>/...`로 옮겨 담고 상대 경로로 연결한다.
+    """
+    saved, copied = {}, []
+    for img in bpy.data.images:
+        if not img.filepath or img.packed_file:
+            continue
+        src = os.path.realpath(bpy.path.abspath(img.filepath))
+        root = os.path.realpath(library_root) if library_root else ""
+        inside = bool(root) and src.startswith(root + os.sep)
+        rel = os.path.relpath(src, root) if inside else os.path.join("extra", os.path.basename(src))
+        rel = "library/" + rel.replace(os.sep, "/")
+        dst = os.path.join(folder, *rel.split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
+        copied.append(rel)
+        saved[img.name] = img.filepath
+        img.filepath = "//" + rel
+    path = os.path.join(folder, "scene.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path, copy=True, relative_remap=False, compress=True)
+    for name, old in saved.items():
+        bpy.data.images[name].filepath = old
+    return sorted(set(copied))
+
+
 def open_blend(path: str) -> dict[str, Any]:
     """저장한 .blend를 연다."""
     bpy.ops.wm.open_mainfile(filepath=path)
@@ -478,8 +584,8 @@ def render_preview(
     hidden = []
     tmp_cam = None
     if overview:
-        for ob in bpy.data.collections["Rooms"].objects:
-            if ob.name.endswith("_ceiling"):
+        for ob in [*bpy.data.collections["Rooms"].objects, *bpy.data.collections["Shell"].objects]:
+            if ob.name.endswith("_ceiling") or ob.name == "SHELL-TOP":
                 ob.hide_render = True
                 hidden.append(ob)
         walls = [o.name for o in bpy.data.collections["Walls"].objects]
@@ -505,10 +611,10 @@ def render_preview(
     except TypeError:
         scene.render.engine = "BLENDER_WORKBENCH"
     view = scene.view_settings
-    saved_view = (view.view_transform, view.exposure)
+    saved_view = (view.view_transform, view.look, view.exposure, view.use_white_balance)
     if scene.render.engine == "BLENDER_WORKBENCH":
         # 기본 설정(AgX)으로 그리면 마감 색이 어둡고 탁하게 보인다. 저장된 렌더 설정은 아래에서 되돌린다
-        view.view_transform, view.exposure = "Standard", 0.9
+        view.view_transform, view.look, view.exposure, view.use_white_balance = "Standard", "None", 0.9, False
         sh = scene.display.shading
         sh.light = "STUDIO"
         sh.color_type = "TEXTURE"  # 이미지가 없는 재질은 재질 색으로 그려진다
@@ -523,7 +629,7 @@ def render_preview(
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
-    view.view_transform, view.exposure = saved_view
+    view.view_transform, view.look, view.exposure, view.use_white_balance = saved_view
     for ob in hidden:
         ob.hide_render = False
     if tmp_cam is not None:

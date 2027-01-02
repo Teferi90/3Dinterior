@@ -23,6 +23,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--plan", help="계획 JSON (장면을 새로 만듦)")
     ap.add_argument("--open", help="이미 만든 .blend를 열어 렌더만 함")
     ap.add_argument("--blend")
+    ap.add_argument("--bundle", help="렌더 묶음 폴더")
+    ap.add_argument("--library", help="라이브러리 폴더 (묶음 안의 상대 경로 기준)")
     ap.add_argument("--png", action="append", default=[], help="CAMERA=경로 또는 overview=경로")
     ap.add_argument("--width", type=int, default=960)
     ap.add_argument("--engine", default="BLENDER_WORKBENCH")
@@ -37,6 +39,8 @@ def main(argv: list[str]) -> int:
     else:
         ap.error("--plan 또는 --open이 필요합니다")
     out["build_seconds"] = round(time.monotonic() - t0, 3)
+    if a.bundle:
+        out["bundle_files"] = b.save_bundle(str(Path(a.bundle).resolve()), a.library)
     if a.blend:
         Path(a.blend).parent.mkdir(parents=True, exist_ok=True)
         b.save_blend(str(Path(a.blend).resolve()))

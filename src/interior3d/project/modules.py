@@ -91,7 +91,7 @@ class UnconnectedModules:
 
 
 class ConnectedModules(UnconnectedModules):
-    """실제 모듈 연결: ① 도면 해석기, ③ 라이브러리를 쓰는 ④ 장면 조립기. ⑤는 아직 연결 전."""
+    """실제 모듈 연결: ① 도면 해석기, ③ 라이브러리를 쓰는 ④ 장면 조립기, ⑤ 이 PC의 GPU 렌더."""
 
     def __init__(self, settings: Any = None, library: Any = None) -> None:
         from interior3d.common.settings import get_settings
@@ -137,6 +137,7 @@ class ConnectedModules(UnconnectedModules):
                 settings=self.settings,
                 library=self.library,
                 mode="final",
+                bundle=self._bundle_dir(Path(out_blend)),
             )
         except PlanError as e:
             raise StageError(str(e)) from e
@@ -146,6 +147,36 @@ class ConnectedModules(UnconnectedModules):
         names |= {n.rsplit("_", 1)[0] for n in res.object_names if n.endswith(("_floor", "_ceiling"))}
         return AssembleResult(
             blend_path=Path(out_blend), object_names=sorted(names), absolute_paths=res.absolute_paths
+        )
+
+    @staticmethod
+    def _bundle_dir(blend: Path) -> Path:
+        """`<프로젝트>/blend/rev-NNNN.blend` → `<프로젝트>/bundle/rev-NNNN`."""
+        return blend.parent.parent / "bundle" / blend.stem
+
+    def render(
+        self, blend_path: Path, camera: dict[str, Any], render: dict[str, Any], out_path: Path
+    ) -> RenderResult:
+        """⑤ 시점 하나 투시도. 시간·메모리 기록은 `render_result_<시점>.json`."""
+        from interior3d.render_cloud.local import LocalRenderer
+
+        if self.settings.get("render", "target", "local") != "local":
+            raise StageError("클라우드 렌더는 아직 쓸 수 없습니다. 관리자에게 문의해 주세요.")
+        cid = camera["id"]
+        res = LocalRenderer(self.settings).render(
+            self._bundle_dir(Path(blend_path)),
+            Path(out_path).parent,
+            [cid],
+            result_name=f"render_result_{cid}.json",
+        )
+        if res.status != "done":
+            raise StageError(res.error_ko or "투시도를 만들지 못했습니다.")
+        return RenderResult(
+            path=Path(out_path),
+            width=render["width"],
+            height=render["height"],
+            job_id=res.job_id,
+            cost_usd=0.0,
         )
 
     def preview(self, blend_path: Path, cameras: list[dict[str, Any]], out_dir: Path) -> dict[str, Path]:

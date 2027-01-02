@@ -15,14 +15,90 @@ countertop_overhang_mm = 20
 plinth_height_mm = 100
 plinth_inset_mm = 50
 door_gap_mm = 3
+shell_gap_mm = 600            # 막이 면이 메우는 실·벽 사이 틈의 최대 폭의 절반
 
 [lights]                       # 종류별 밝기 (W, Blender 단위). 장면 명세의 와트는 쓰지 않음
 downlight = 8
 ceiling_light = 40
 pendant = 25
 line_light = 20
+wall_light = 10
 pendant_drop_mm = 600
-room_default = 60              # 장면 명세에 조명이 없을 때 실마다 천장 면광원
+room_w_m2 = 5                  # 실마다 최소 밝기 (바닥 1㎡당 W). 도면 조명이 없거나 적어도 여기까지 올림
+default_temp_k = 3000          # 도면에 색온도가 없을 때
+
+# 조명 프리셋 4종 (장면 명세 render.lighting_preset)
+#   sky_strength      하늘 밝기 (창밖 배경 겸용)
+#   sun_*             해: 높이, 가장 넓은 실의 큰 창 정면에서 비켜난 각도, 세기(W/㎡), 색온도, 그림자 번짐
+#   window_*          창 크기 면광원: 창 1㎡당 W, 색온도
+#   lamp_scale        실내 조명 배율. lamp_temp_k가 있으면 도면 색온도 대신 씀
+#   exposure, white_balance_k, look   사진 노출(단계), 흰색 기준 색온도, 대비
+[lighting.day]
+sky_strength = 0.08
+sun_elevation_deg = 38
+sun_offset_deg = 35
+sun_angle_deg = 1.0
+sun_w_m2 = 6.0
+sun_temp_k = 5500
+window_w_m2 = 16
+window_temp_k = 6500
+lamp_scale = 0.35
+exposure = 0.6
+white_balance_k = 4400
+look = "AgX - Medium High Contrast"
+
+[lighting.evening]
+sky_strength = 0.03
+sun_elevation_deg = 2
+sun_offset_deg = 50
+sun_angle_deg = 3.0
+sun_w_m2 = 0.3
+sun_temp_k = 2800
+window_w_m2 = 1.0
+window_temp_k = 9000
+lamp_scale = 0.9
+exposure = 0.8
+white_balance_k = 3700
+look = "AgX - Medium High Contrast"
+
+[lighting.warm]
+sky_strength = 0.08
+sun_elevation_deg = 25
+sun_offset_deg = 40
+sun_angle_deg = 1.5
+sun_w_m2 = 6.0
+sun_temp_k = 4200
+window_w_m2 = 4
+window_temp_k = 5500
+lamp_scale = 0.7
+lamp_temp_k = 2700
+exposure = 0.7
+white_balance_k = 3700
+look = "AgX - Medium High Contrast"
+
+[lighting.cool]
+sky_strength = 0.12
+sun_elevation_deg = 50
+sun_offset_deg = 60
+sun_angle_deg = 2.0
+sun_w_m2 = 4.0
+sun_temp_k = 6500
+window_w_m2 = 10
+window_temp_k = 7500
+lamp_scale = 0.7
+lamp_temp_k = 5500
+exposure = 0.6
+white_balance_k = 6000
+look = "AgX - Medium High Contrast"
+
+[cycles]                       # 최종 렌더 품질 (해상도·샘플 수는 장면 명세)
+adaptive_threshold = 0.01      # 이보다 깨끗해진 부분은 샘플을 더 쓰지 않음
+max_bounces = 10
+diffuse_bounces = 5
+glossy_bounces = 4
+transmission_bounces = 8
+transparent_max_bounces = 16
+clamp_indirect = 8.0           # 튀는 밝은 점 억제
 
 [preview]                      # 라이브러리 연결 전 미리보기 색 (마감재 코드 머리글자 → 색)
 core = "#9E9E9E"               # 벽 속·바깥 면
