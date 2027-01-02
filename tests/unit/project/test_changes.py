@@ -118,6 +118,22 @@ def test_furniture_swap_that_fits(pm: ProjectManager, pid: str) -> None:
     assert [c["field"] for c in scene["revision"]["changes"]] == ["asset_code", "variant"]
 
 
+def test_slightly_larger_furniture_allowed_within_margin(pm: ProjectManager, pid: str) -> None:
+    """도면의 가구 크기는 어림값이라 설정한 여유 안에서는 조금 큰 제품도 놓을 수 있다."""
+    size = pm.load_revision(pid, 0)["furniture"][0].get("size")
+    w, d = size[:2] if size else (pm.library.get("SOFA-A01")["dimensions"][k] for k in ("width", "depth"))
+    pm.library.get("SOFA-A02")["dimensions"].update(width=w + 11, depth=d)
+    change = [{"target": "F-001", "field": "asset_code", "to": "SOFA-A02"}]
+    with pytest.raises(ChangeRejected):
+        pm.apply_changes(pid, 0, change, by="상담실")
+    pm.fit_margin_mm = 10
+    with pytest.raises(ChangeRejected):
+        pm.apply_changes(pid, 0, change, by="상담실")
+    pm.fit_margin_mm = 50
+    n = pm.apply_changes(pid, 0, change, by="상담실")
+    assert pm.load_revision(pid, n)["furniture"][0]["asset_code"] == "SOFA-A02"
+
+
 def test_at17_restore(pm: ProjectManager, pid: str) -> None:
     """AT-17 restore(0) → 새 버전 내용이 버전 0과 같고(revision 제외) via: restore."""
     pm.apply_changes(

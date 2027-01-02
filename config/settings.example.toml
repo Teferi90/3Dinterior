@@ -136,6 +136,9 @@ enabled = false          # 자연어 수정 (모듈 8)
 model = ""
 api_key_env = "ANTHROPIC_API_KEY"
 
+[project]
+fit_margin_mm = 50       # 가구가 도면 자리보다 이만큼 커도 들어가는 것으로 봄 (도면 치수는 어림값. 벽·가구 겹침 허용값과 같음)
+
 [runpod]
 api_key_env = "RUNPOD_API_KEY"
 max_job_minutes = 30

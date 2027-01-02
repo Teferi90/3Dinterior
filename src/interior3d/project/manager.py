@@ -168,11 +168,13 @@ class ProjectManager:
         library: AssetCatalog | None = None,
         *,
         clock: Clock = _now,
+        fit_margin_mm: float = 0.0,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.modules: PipelineModules = modules or UnconnectedModules()
         self.library = library
         self.clock = clock
+        self.fit_margin_mm = fit_margin_mm
         self._locks: dict[str, FileLock] = {}
         self._running: set[str] = set()
 
@@ -545,7 +547,7 @@ class ProjectManager:
             p = self._load(pid)
             base = self._revision(p, base_revision)
             scene = json.loads((self.project_dir(pid) / base["scene_path"]).read_text(encoding="utf-8"))
-            new_scene, records = change_ops.apply_changes(scene, changes, self.library)
+            new_scene, records = change_ops.apply_changes(scene, changes, self.library, self.fit_margin_mm)
             number = self._add_revision(
                 pid,
                 p,

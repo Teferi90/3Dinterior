@@ -52,6 +52,9 @@ def main() -> int:
     if mode == "no_gpu":
         return 1
     for i, cam in enumerate(job["cameras"]):
+        if mode == "no_camera":
+            emit(event="error", camera=cam, kind="no_camera", detail=cam)
+            return 1
         emit(event="start", camera=cam)
         if mode == "hang_second" and i == 1:
             (out / f"{cam}.part.png").write_bytes(b"half")

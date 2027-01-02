@@ -423,7 +423,47 @@ start "$HOME\Documents\3d-test\hyundai\renders\rev-0000\CAM-01.png"
 - 그래픽 카드를 찾지 못했다고 나오면 NVIDIA 드라이버를 최신으로 업데이트해 주세요.
 - `[RENDER-013]` 이 나오면 그래픽 드라이버 문제로 빠른 방식(OptiX) 대신 CUDA 방식으로 렌더한 것입니다. 그림은 그대로 쓰셔도 됩니다. 드라이버를 최신 Studio 버전으로 바꾼 뒤에도 계속 나오면, 명령 끝에 `--device CUDA` 를 붙여 실패하는 단계를 건너뛸 수 있습니다.
 
-### 6-5. 잘 안 될 때
+### 6-5. 만든 가구를 도면 자리에 놓고 렌더하기 (무료)
+
+5-6에서 만든 소파를 거실 소파 자리에 놓는 예시입니다. `3dinterior` 폴더에서 `(.venv)` 가 켜진 상태로 실행합니다. 결과는 `data\projects\hyundai\` 에 쌓입니다.
+
+1. 가구를 승인합니다. 승인한 가구만 놓을 수 있습니다. 이미 승인했다면 상태를 바꿀 수 없다고 나오는데, 그대로 넘어가면 됩니다.
+
+   ```powershell
+   interior3d library approve SOFA-A01
+   ```
+
+2. 도면으로 프로젝트를 만들고 읽습니다 (몇 분). 처음 한 번만 합니다.
+
+   ```powershell
+   interior3d project create "현대슈퍼빌" --id hyundai --drawing "$HOME\Documents\3d-test\hyundai\현대슈퍼빌0625.dwg"
+   interior3d project run hyundai --until parse
+   ```
+
+3. 거실 가구 번호를 봅니다. 도면에 이름이 없는 가구는 크기로 찾습니다. 이 도면의 소파는 `3200×1200` 이고 번호는 `F-010` 입니다.
+
+   ```powershell
+   interior3d project furniture hyundai --room 거실
+   ```
+
+4. 그 번호에 소파를 지정합니다. `버전 1을 만들었습니다` 가 나오면 됩니다.
+
+   ```powershell
+   interior3d project change hyundai F-010 asset_code SOFA-A01
+   ```
+
+5. 3D 장면을 만들고 렌더합니다. `--cameras` 에 가구 번호를 쓰면 그 가구를 가까이 앞에서 본 그림이 나옵니다.
+
+   ```powershell
+   interior3d project run hyundai --from assemble --until assemble
+   interior3d render data\projects\hyundai\bundle\rev-0001 --cameras CAM-01,F-010
+   start data\projects\hyundai\renders\rev-0001
+   ```
+
+- 가구를 다시 지정할 때마다 버전 번호가 1씩 늘어납니다. 5번의 `rev-0001` 을 4번에서 나온 번호로 바꿔 주세요 (버전 2 → `rev-0002`).
+- 제품이 도면 자리보다 50mm까지 큰 것은 놓을 수 있습니다. 더 크면 들어가지 않는다고 나옵니다.
+
+### 6-6. 잘 안 될 때
 
 - `DWG 변환기를 찾을 수 없습니다`: ODA File Converter가 설치되지 않았거나 기본 위치가 아닙니다 (1-4, 3-3).
 - 한글 파일 이름에서 변환이 실패하면 작업 폴더의 복사본 이름을 영문으로 바꿔 다시 해 보세요 (예: `hyundai.dwg`).
@@ -431,7 +471,7 @@ start "$HOME\Documents\3d-test\hyundai\renders\rev-0000\CAM-01.png"
 
 ## 7. (참고) 프로젝트 관리자 명령
 
-여러 단계를 이어서 관리하는 ⑧ 프로젝트 관리자도 일부 확인할 수 있습니다. 지금은 에셋 라이브러리(③)가 아직 없어서 **"가구·마감 지정, 에셋 준비" 단계에서 멈추는 것이 정상**입니다.
+여러 단계를 이어서 관리하는 ⑧ 프로젝트 관리자도 일부 확인할 수 있습니다. 지정하지 않은 가구가 있으면 **"가구·마감 지정, 에셋 준비" 단계에서 멈추는 것이 정상**입니다.
 
 ```powershell
 interior3d project create "시험 2실" --id test-two --drawing testdata\synthetic\dxf\c02_two_rooms.dxf

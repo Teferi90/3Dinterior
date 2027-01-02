@@ -35,6 +35,7 @@ _OOM = re.compile(
 )
 # 드라이버가 OptiX 렌더 코드를 준비하지 못한 경우 (RTX 3060 Ti 첫 실행에서 실제로 나온 문구)
 _OPTIX = re.compile(r"Failed to load OptiX kernel|OPTIX_ERROR_\w+")
+_FURNITURE = re.compile(r"^F-\d{3,}$")
 _CUDA = re.compile(r"Failed to \w+ CUDA|CUDA_ERROR_\w+")
 
 
@@ -184,9 +185,10 @@ class LocalRenderer:
             )
             return self._save(res, out_dir, result_name)
         job = json.loads((bundle / bundles.JOB).read_text(encoding="utf-8"))
-        unknown = sorted(set(cameras or []) - set(job["cameras"]))
+        views = [c for c in dict.fromkeys(cameras or []) if _FURNITURE.match(c)]  # 가구 확인용 시점
+        unknown = sorted(set(cameras or []) - set(job["cameras"]) - set(views))
         job.update({k: v for k, v in overrides.items() if v is not None})
-        job["cameras"] = [c for c in job["cameras"] if cameras is None or c in cameras]
+        job["cameras"] = [c for c in job["cameras"] if cameras is None or c in cameras] + views
         job["job_id"] = bundles.make_job_id(job["project_id"], job["revision"])
         res = LocalRender(job["job_id"])
         if unknown or not job["cameras"]:
@@ -409,6 +411,8 @@ class LocalRenderer:
                 f"렌더에 쓸 NVIDIA RTX 그래픽 카드({'CUDA' if job['device'] == 'CUDA' else 'OptiX'})를 찾지 못했습니다. NVIDIA 그래픽 드라이버를 최신으로 "
                 "업데이트하고 PC를 다시 시작한 뒤 시도해 주세요.",
             )
+        elif error is not None and error["kind"] == "no_camera":
+            res.fail("RENDER-008", f"없는 시점이나 가구입니다: {error['detail']}", ref=error["detail"])
         elif a.out_of_memory:
             res.fail(
                 "RENDER-005",

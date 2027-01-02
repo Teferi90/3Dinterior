@@ -68,7 +68,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     """`render` 하위 명령을 붙인다."""
     p = sub.add_parser("render", help="렌더 묶음 → 투시도 PNG (⑤, 이 PC의 GPU)")
     p.add_argument("bundle_dir", help="렌더 묶음 폴더 (interior3d assemble --bundle 결과)")
-    p.add_argument("--cameras", help="CAM-01,CAM-02 처럼 (기본: 전부)")
+    p.add_argument(
+        "--cameras", help="CAM-01,CAM-02 처럼 (기본: 전부). 가구 번호(F-010)를 쓰면 그 가구를 앞에서 본 그림"
+    )
     p.add_argument("--target", choices=("local", "runpod"), help="기본: 설정 render.target")
     p.add_argument("--estimate", action="store_true", help="렌더하지 않고 예상 비용만")
     p.add_argument("--out", help="PNG를 쓸 폴더 (기본: 묶음 옆 renders/rev-NNNN)")

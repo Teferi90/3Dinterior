@@ -133,3 +133,28 @@ def test_at20_eevee_preview_time() -> None:
         b.render_preview(str(Path(tmp) / "p.png"), "CAM-01", width=960, engine="BLENDER_EEVEE")
         print(f"AT-20 EEVEE 960px: {time.monotonic() - t0:.1f}초")
         assert Image.open(Path(tmp) / "p.png").size == (960, 540)
+
+
+def test_furniture_camera() -> None:
+    """가구 번호 시점: 가구 앞쪽(-Y를 회전한 방향)에 서서 가구가 화면에 다 들어오고, 벽을 넘지 않음."""
+    from bpy_extras.object_utils import world_to_camera_view
+    from mathutils import Vector
+
+    scene = _scene("01-single-room.json")
+    f = scene["furniture"][0]
+    xs, ys = zip(*scene["rooms"][0]["outline"], strict=True)
+    f.pop("asset_code", None)
+    f.update(size=[1000, 500, 700], position=[sum(xs) / len(xs), sum(ys) / len(ys), 0])
+    for rot in (0, 90, 180):
+        f["rotation"] = rot
+        b.build(json.loads(build_plan(scene).to_json()))
+        bpy.context.view_layer.update()
+        ob = bpy.data.objects[f["id"]]
+        cam = final_render.furniture_camera(ob)
+        bpy.context.view_layer.update()
+        front = ob.matrix_world.to_3x3() @ Vector((0, -1, 0))
+        assert (cam.location - ob.location).normalized().dot(front) > 0.5, rot
+        assert min(xs) < cam.location.x * 1000 < max(xs) and min(ys) < cam.location.y * 1000 < max(ys)
+        for c in ob.bound_box:
+            v = world_to_camera_view(bpy.context.scene, cam, ob.matrix_world @ Vector(c))
+            assert 0 < v.x < 1 and 0 < v.y < 1 and v.z > 0, (rot, tuple(v))

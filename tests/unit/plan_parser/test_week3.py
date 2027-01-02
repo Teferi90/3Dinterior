@@ -343,3 +343,24 @@ def test_synthetic_cases_have_no_new_names_or_warnings() -> None:
     for path in sorted((SYN / "dxf").glob("c*.dxf")):
         codes = {w["code"] for w in parsed(path.stem).scene.to_dict()["warnings"]}
         assert not codes & {"PLAN-024", "PLAN-025", "PLAN-054", "PLAN-074"}, path.stem
+
+
+# ---------------------------------------------------------------- 가구 앞뒤
+
+
+@pytest.mark.parametrize(
+    ("box", "rotation"),
+    [
+        ((2000, 20, 4000, 900), 180),  # 아래 벽에 등 → 앞이 +Y
+        ((2000, 3100, 4000, 3980), 0),  # 위 벽에 등 → 앞이 -Y
+        ((20, 1500, 900, 3500), 90),  # 왼쪽 벽에 등 → 앞이 +X
+        ((4100, 1500, 4980, 3500), -90),  # 오른쪽 벽에 등 → 앞이 -X
+        ((2000, 1500, 4000, 2400), 0),  # 벽에서 떨어진 가구는 그대로
+    ],
+)
+def test_loose_furniture_backs_to_wall(run, box: tuple, rotation: float) -> None:
+    """낱선으로 그린 가구는 벽에 등을 대고 놓는다 (0도 = 정면이 -Y)."""
+    b = _room()
+    _box(b, "Fur_B", *box, hidden=True)
+    (f,) = run(b)["furniture"]
+    assert f["rotation"] == pytest.approx(rotation, abs=0.1) and f["size"][0] == pytest.approx(2000)
