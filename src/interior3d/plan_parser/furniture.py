@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -689,6 +690,7 @@ def find_furniture(
     notices: Notices,
     specs: list[str] | None = None,
     walls: Polygon | MultiPolygon | None = None,
+    stand_height: Callable[[Polygon, float], float | None] = lambda _rect, _rotation: None,
 ) -> list[dict[str, Any]]:
     """이동 가구·위생도기·에어컨 → 장면 명세 furniture 항목 (id·room_id는 부르는 쪽에서)."""
     dims_texts = [
@@ -770,12 +772,16 @@ def find_furniture(
                 source = "plan"
         z, rotation = 0.0, _back_to_wall(it, walls)
         if any(it is s for s in stands.values()) and source == "default":
-            h = stand_h
+            if (read := stand_height(Polygon(it.rect), rotation)) is not None:
+                h, source = read, "elevation"
+            else:
+                h = stand_h
             name = name or "TV장"
         if name and TV_NAME.search(name) and _is_panel(it) and source == "default":
             h = w * 9 / 16
             if (stand := stands.get(id(it))) is not None:
-                z, rotation = stand_h, _back_to_wall(stand, walls)
+                rotation = _back_to_wall(stand, walls)
+                z = stand_height(Polygon(stand.rect), rotation) or stand_h
             notices.add(
                 "PLAN-055",
                 "info",

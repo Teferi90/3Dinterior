@@ -521,6 +521,41 @@ def ceiling_step(elevs: list[Elevation], rid: str, zone: Polygon, base: float) -
     return float(found.pop()) if len(found) == 1 else None
 
 
+DROP_MAX = 300.0  # 내림천장으로 볼 가장 큰 내림
+
+
+def ceiling_drop(elevs: list[Elevation], rid: str, zone: Polygon, base: float) -> float | None:
+    """입면의 천장선 아래로 내려온 단 중 zone과 가로 위치·폭이 맞는 것의 아랫면 높이.
+
+    단 = 양 끝에서 천장선까지 올라가는 짧은 세로선과 그 아래 끝을 잇는 가로선. 맞는 입면이 없거나 값이 다르면 None.
+    """
+    found: set[float] = set()
+    for e in elevs:
+        if e.room_id != rid or e.axis is None:
+            continue
+        ps = [_proj(q, e.axis) for q in zone.exterior.coords]
+        x0, x1 = (e.box[0] + p - e.start for p in (min(ps), max(ps)))
+        ends: list[set[float]] = [set(), set()]
+        for s in e.segs:
+            lo, hi = sorted((s.a[1] - e.floor, s.b[1] - e.floor))
+            if abs(s.a[0] - s.b[0]) >= 1.0 or abs(hi - base) > 2.0 or not 10.0 <= base - lo <= DROP_MAX:
+                continue
+            for side, x in zip(ends, (x0, x1), strict=True):
+                if abs(s.a[0] - x) <= POS_TOL:
+                    side.add(round(lo, 1))
+        for low in ends[0]:
+            if not any(abs(low - t) <= 2.0 for t in ends[1]):
+                continue
+            spans = [
+                (max(min(s.a[0], s.b[0]), x0), min(max(s.a[0], s.b[0]), x1))
+                for s in e.segs
+                if abs(s.a[1] - s.b[1]) < 1.0 and abs(s.a[1] - e.floor - low) <= 2.0
+            ]
+            if sum(b - a for a, b in _joined([c for c in spans if c[1] > c[0]])) >= 0.9 * (x1 - x0):
+                found.add(round(low))
+    return float(found.pop()) if len(found) == 1 else None
+
+
 def _finish_notes(e: Elevation, rid: str, texts: list[tuple[Pt, str]]) -> list[dict[str, Any]]:
     """입면 마감 문자 (FR-15f): `~마감~`이 들어간 문자를 그 입면의 벽면 메모로."""
     out = []

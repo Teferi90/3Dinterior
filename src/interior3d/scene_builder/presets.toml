@@ -23,6 +23,7 @@ ceiling_light = 40
 pendant = 25
 line_light = 20
 wall_light = 10
+cove_light_w_m = 7             # 간접조명 단 안의 줄 조명, 길이 1m당 W
 pendant_drop_mm = 600
 room_w_m2 = 5                  # 실마다 최소 밝기 (바닥 1㎡당 W). 도면 조명이 없거나 적어도 여기까지 올림
 default_temp_k = 3000          # 도면에 색온도가 없을 때
