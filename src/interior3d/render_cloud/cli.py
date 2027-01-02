@@ -18,7 +18,8 @@ RUNPOD_LATER = (
 
 def _progress(e: dict[str, Any]) -> None:
     if e["event"] == "device" and e["names"]:
-        print(f"장치: {', '.join(e['names'])}", flush=True)
+        kind = f" ({e['type']})" if e.get("type") not in (None, "CPU") else ""
+        print(f"장치: {', '.join(e['names'])}{kind}", flush=True)
     elif e["event"] == "start":
         print(f"{e['camera']} 렌더 중...", flush=True)
     elif e["event"] == "done":
@@ -52,6 +53,8 @@ def _render(a: argparse.Namespace) -> int:
     for n in res.notices:
         if n.message_ko != res.error_ko:
             print(f"[{n.code}] {n.message_ko}")
+    if res.driver:
+        print(f"드라이버: {res.driver}")
     if res.gpu_memory:
         m = res.gpu_memory
         print(f"GPU 메모리: 최대 {m['peak']}MB / {m['total']}MB (렌더 전 {m['before']}MB)")
@@ -72,5 +75,5 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--samples", type=int, help="샘플 수 (시험용, 기본: 장면 명세)")
     p.add_argument("--width", type=int, help="이미지 폭 px (시험용)")
     p.add_argument("--height", type=int, help="이미지 높이 px (시험용)")
-    p.add_argument("--device", choices=("OPTIX", "CPU"), help="CPU는 시험용 (매우 느림)")
+    p.add_argument("--device", choices=("OPTIX", "CUDA", "CPU"), help="기본 OPTIX. CPU는 시험용 (매우 느림)")
     p.set_defaults(func=_render)

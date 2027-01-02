@@ -38,7 +38,7 @@ samples = 256
 preview_width_px = 960
 preview_engine = "WORKBENCH"   # 미리보기 방식: WORKBENCH(몇 초, 조명 없음) | EEVEE(조명 표시)
 target = "local"               # 투시도를 렌더할 곳: local = 이 PC의 GPU. runpod는 전환할 때 만듦
-device = "OPTIX"               # NVIDIA RTX. CPU는 시험용 (매우 느림)
+device = "OPTIX"               # NVIDIA RTX. OptiX가 안 되면 CUDA로 자동으로 다시 시도. CPU는 시험용 (매우 느림)
 timeout_minutes = 30           # 작업 하나의 시간 제한
 min_free_gpu_mb = 3000         # 남은 GPU 메모리가 이보다 적으면 미리 알림
 oom_texture_limit_px = 2048    # GPU 메모리가 모자라면 이미지를 이 크기로 줄여 1번 다시 시도

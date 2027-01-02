@@ -46,6 +46,7 @@ class Env:
     def renderer(self, mode: str, **kw: object) -> LocalRenderer:
         self.monkeypatch.setenv("FAKE_MODE", mode)
         kw.setdefault("gpu_memory", lambda: GpuMemory(1000, 8192))
+        kw.setdefault("gpu_driver", lambda: "560.94")
         return LocalRenderer(self.settings, command=[sys.executable, str(FAKE)], **kw)
 
     @property
@@ -155,6 +156,44 @@ def test_at13_out_of_memory_twice(env: Env) -> None:
     res = env.renderer("oom_always").render(env.bundle, env.out)
     assert res.status == "failed" and len(env.calls) == 2
     assert "RENDER-005" in _codes(res) and "메모리" in res.error_ko
+
+
+def test_at15_optix_kernel_error_uses_cuda(env: Env) -> None:
+    """AT-15 OptiX 커널 오류 → 남은 카메라만 CUDA로 렌더하고 드라이버 안내를 남김."""
+    res = env.renderer("optix_bad").render(env.bundle, env.out)
+    assert res.status == "done" and sorted(res.cameras) == ["CAM-01", "CAM-02", "CAM-03"]
+    assert [(c["device"], c["cameras"]) for c in env.calls] == [
+        ("OPTIX", ["CAM-01", "CAM-02", "CAM-03"]),
+        ("CUDA", ["CAM-02", "CAM-03"]),
+    ]
+    r = env.result()
+    assert (r["device"], r["driver"], r["retries"], r["error_ko"]) == ("CUDA", "560.94", 1, None)
+    (note,) = r["notices"]
+    assert (
+        note["code"] == "RENDER-013" and "드라이버" in note["message_ko"] and "560.94" in note["message_ko"]
+    )
+    log = (env.out / "render.log").read_text(encoding="utf-8")
+    assert log.count("FAKE_MODE") == 2  # 첫 실패 기록도 남음
+
+
+def test_at15_cuda_fails_too(env: Env) -> None:
+    """AT-15 CUDA도 안 되면 CPU로 바꾸지 않고 실패, 재시도는 1회만."""
+    res = env.renderer("gpu_bad").render(env.bundle, env.out)
+    assert [c["device"] for c in env.calls] == ["OPTIX", "CUDA"]
+    assert res.status == "failed" and "RENDER-014" in _codes(res) and "드라이버" in res.error_ko
+
+
+def test_at15_cuda_then_out_of_memory(env: Env) -> None:
+    """CUDA로 바꾼 뒤 메모리가 모자라면 이미지를 줄여 다시 (FR-15와 FR-16이 함께)."""
+    res = env.renderer("optix_then_oom").render(env.bundle, env.out)
+    assert [(c["device"], c["limit"]) for c in env.calls] == [("OPTIX", None), ("CUDA", None), ("CUDA", 2048)]
+    assert res.status == "done" and res.retries == 2 and _codes(res) == {"RENDER-010", "RENDER-013"}
+
+
+def test_device_cuda_from_start(env: Env) -> None:
+    """--device CUDA면 OptiX를 거치지 않음."""
+    res = env.renderer("optix_bad").render(env.bundle, env.out, device="CUDA")
+    assert res.status == "done" and [c["device"] for c in env.calls] == ["CUDA"] and not _codes(res)
 
 
 def test_at14_cancel_stops_blender(env: Env) -> None:
