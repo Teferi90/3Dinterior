@@ -421,6 +421,7 @@ start "$HOME\Documents\3d-test\hyundai\renders\rev-0000\CAM-01.png"
 - 여러 장은 `--cameras CAM-01,CAM-07,CAM-08` 처럼 적습니다. `--cameras` 를 빼면 모든 방을 렌더합니다.
 - 멈추려면 Ctrl+C를 누릅니다. 이미 끝난 그림은 남습니다.
 - 그래픽 카드를 찾지 못했다고 나오면 NVIDIA 드라이버를 최신으로 업데이트해 주세요.
+- `[RENDER-013]` 이 나오면 그래픽 드라이버 문제로 빠른 방식(OptiX) 대신 CUDA 방식으로 렌더한 것입니다. 그림은 그대로 쓰셔도 됩니다. 드라이버를 최신 Studio 버전으로 바꾼 뒤에도 계속 나오면, 명령 끝에 `--device CUDA` 를 붙여 실패하는 단계를 건너뛸 수 있습니다.
 
 ### 6-5. 잘 안 될 때
 

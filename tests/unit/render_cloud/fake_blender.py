@@ -11,6 +11,12 @@ from pathlib import Path
 
 from PIL import Image
 
+# 사용자 PC(RTX 3060 Ti)의 첫 실행에서 나온 문구
+OPTIX_ERROR = (
+    "Error: Failed to load OptiX kernel from 'cycles/lib/kernel_optix.ptx.zst' "
+    "(OPTIX_ERROR_INTERNAL_COMPILER_ERROR)"
+)
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -22,7 +28,17 @@ def main() -> int:
     job = json.loads(Path(a.job).read_text(encoding="utf-8"))
     out = Path(a.out)
     with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as f:
-        f.write(json.dumps({"pid": os.getpid(), "limit": a.texture_limit, "cameras": job["cameras"]}) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "limit": a.texture_limit,
+                    "cameras": job["cameras"],
+                    "device": job["device"],
+                }
+            )
+            + "\n"
+        )
     print("env:", sorted(os.environ.items()))
 
     def emit(**e: object) -> None:
@@ -43,6 +59,16 @@ def main() -> int:
         if (mode == "oom_once" and cam == "CAM-02" and not a.texture_limit) or mode == "oom_always":
             print("Error: System is out of GPU and shared host memory", flush=True)
             emit(event="error", camera=cam, kind="render", detail="render cancelled")
+            return 1
+        optix_bad = mode in ("optix_bad", "gpu_bad") or (mode == "optix_then_oom" and not a.texture_limit)
+        if optix_bad and job["device"] == "OPTIX" and i == (mode == "optix_bad"):
+            emit(event="error", camera=cam, kind="render", detail=OPTIX_ERROR)
+            return 1
+        if mode == "optix_then_oom" and not a.texture_limit:
+            emit(event="error", camera=cam, kind="render", detail="Error: System is out of GPU memory")
+            return 1
+        if mode == "gpu_bad":
+            emit(event="error", camera=cam, kind="render", detail="Failed to load CUDA kernel (CUDA_ERROR_X)")
             return 1
         if mode == "crash":
             print("Segmentation fault", flush=True)

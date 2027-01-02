@@ -20,7 +20,7 @@ from filelock import FileLock, Timeout
 from interior3d.common.scene_model import write_json_atomic
 from interior3d.common.settings import Settings, get_settings
 from interior3d.common.warnings import Notices
-from interior3d.render_cloud.gpu import GpuMemory, read_memory
+from interior3d.render_cloud.gpu import GpuMemory, read_driver, read_memory
 from interior3d.scene_builder import bundle as bundles
 from interior3d.scene_builder.runner import BlenderError, blender_command
 
@@ -33,6 +33,9 @@ MEMORY_EVERY_S = 2.0
 _OOM = re.compile(
     r"out of (gpu |device |shared |host |and |system )*memory|ERROR_OUT_OF_MEMORY|OUT_OF_DEVICE_MEMORY", re.I
 )
+# 드라이버가 OptiX 렌더 코드를 준비하지 못한 경우 (RTX 3060 Ti 첫 실행에서 실제로 나온 문구)
+_OPTIX = re.compile(r"Failed to load OptiX kernel|OPTIX_ERROR_\w+")
+_CUDA = re.compile(r"Failed to \w+ CUDA|CUDA_ERROR_\w+")
 
 
 @dataclass
@@ -43,6 +46,8 @@ class LocalRender:
     status: str = "failed"  # done | failed | timeout | cancelled
     cameras: dict[str, dict[str, Any]] = field(default_factory=dict)
     gpu: str | None = None
+    device: str | None = None  # 실제로 쓴 방식: OPTIX | CUDA | CPU
+    driver: str | None = None
     error_ko: str | None = None
     notices: Notices = field(default_factory=Notices)
     retries: int = 0
@@ -58,6 +63,8 @@ class LocalRender:
             "status": self.status,
             "cameras": self.cameras,
             "gpu": self.gpu,
+            "device": self.device,
+            "driver": self.driver,
             "gpu_memory_mb": self.gpu_memory,
             "seconds": round(self.seconds, 1),
             "billed_seconds": 0,
@@ -88,11 +95,15 @@ class _Attempt:
     def find(self, kind: str) -> dict[str, Any] | None:
         return next((e for e in self.events if e["event"] == kind), None)
 
-    @property
-    def out_of_memory(self) -> bool:
+    def failed_with(self, pattern: re.Pattern[str]) -> bool:
+        """실패했고, 오류 문구나 기록에 `pattern`이 있는가."""
         failed = self.returncode != 0 or self.find("error") is not None
         detail = (self.find("error") or {}).get("detail", "")
-        return failed and bool(_OOM.search(detail + "\n" + self.log_text))
+        return failed and bool(pattern.search(detail + "\n" + self.log_text))
+
+    @property
+    def out_of_memory(self) -> bool:
+        return self.failed_with(_OOM)
 
 
 def stop_process(proc: subprocess.Popen) -> None:
@@ -136,6 +147,7 @@ class LocalRenderer:
         command: list[str] | None = None,
         clock: Callable[[], float] = time.monotonic,
         gpu_memory: Callable[[], GpuMemory | None] = read_memory,
+        gpu_driver: Callable[[], str | None] = read_driver,
         cancel: Callable[[], bool] = lambda: False,
         on_event: Callable[[dict[str, Any]], None] = lambda _: None,
     ) -> None:
@@ -143,6 +155,7 @@ class LocalRenderer:
         self.command = command
         self.clock = clock
         self.gpu_memory = gpu_memory
+        self.gpu_driver = gpu_driver
         self.cancel = cancel
         self.on_event = on_event
         self._peak: dict[str, int] = {}
@@ -211,12 +224,15 @@ class LocalRenderer:
         out_dir.mkdir(parents=True, exist_ok=True)
         on_gpu = job["device"] != "CPU" and job["engine"] == "CYCLES"
         before = self.gpu_memory() if on_gpu else None
+        res.driver = self.gpu_driver() if on_gpu else None
+        (out_dir / "render.log").unlink(missing_ok=True)
         self._check_memory(before, res)
         deadline = t0 + job["timeout_minutes"] * 60
         self._peak = {}
         limit: int | None = None
         attempt: _Attempt | None = None
         while True:
+            res.device = job["device"] if job["engine"] == "CYCLES" else None
             todo = {**job, "cameras": [c for c in job["cameras"] if c not in res.cameras]}
             try:
                 attempt = self._run_blender(bundle, out_dir, todo, limit, deadline)
@@ -224,12 +240,26 @@ class LocalRenderer:
                 res.fail("RENDER-009", e.message_ko)
                 break
             self._collect(attempt, out_dir, job, res)
-            if attempt.stop or not attempt.out_of_memory or limit is not None:
+            short = attempt.out_of_memory
+            if not attempt.stop and not short and job["device"] == "OPTIX" and attempt.failed_with(_OPTIX):
+                # OptiX 준비 실패: 같은 GPU에서 CUDA로 1번만 다시. CPU로는 바꾸지 않는다 (FR-16)
+                log.warning("OptiX 실패, CUDA로 다시 시도: %s", self._detail(attempt))
+                job = {**job, "device": "CUDA"}
+                res.retries += 1
+                res.notices.add(
+                    "RENDER-013",
+                    "warn",
+                    "그래픽 드라이버가 OptiX(RTX 전용 가속) 렌더 코드를 준비하지 못해, 같은 그래픽 카드에서 CUDA 방식으로 "
+                    f"바꿔 렌더합니다. 그림은 그대로 쓸 수 있지만 더 느릴 수 있습니다. {self._driver_advice(res)}",
+                )
+                continue
+            if attempt.stop or not short or limit is not None:
                 self._judge(attempt, job, res)
                 break
             # 메모리 부족: 이미지를 줄여 1번만 다시 (FR-15)
             limit = int(self.settings.get("render", "oom_texture_limit_px", 2048))
-            res.retries, res.texture_limit_px = 1, limit
+            res.retries += 1
+            res.texture_limit_px = limit
             res.notices.add(
                 "RENDER-010",
                 "warn",
@@ -240,6 +270,18 @@ class LocalRenderer:
             res.gpu_memory = {"before": before.used_mb, "peak": peak, "total": before.total_mb}
         if attempt is not None and attempt.stop == "interrupted":
             raise KeyboardInterrupt
+
+    @staticmethod
+    def _detail(a: _Attempt) -> str:
+        return (a.find("error") or {}).get("detail", "")[-500:]
+
+    @staticmethod
+    def _driver_advice(res: LocalRender) -> str:
+        now = f" (지금 버전 {res.driver})" if res.driver else ""
+        return (
+            f"NVIDIA 그래픽 드라이버{now}를 nvidia.com에서 최신 Studio 드라이버로 업데이트하고 "
+            "PC를 다시 시작해 주세요."
+        )
 
     def _check_memory(self, mem: GpuMemory | None, res: LocalRender) -> None:
         need = int(self.settings.get("render", "min_free_gpu_mb", 3000))
@@ -271,7 +313,8 @@ class LocalRenderer:
             if limit:
                 args += ["--texture-limit", str(limit)]
             log_path = out_dir / "render.log"
-            with open(log_path, "wb") as log_file:
+            with open(log_path, "ab") as log_file:  # 다시 시도해도 앞 기록을 남긴다
+                log_start = log_file.tell()
                 proc = subprocess.Popen(
                     [*cmd, *args],
                     stdout=log_file,
@@ -286,7 +329,7 @@ class LocalRenderer:
                 finally:  # 정상·시간 초과·취소·예외·Ctrl+C 모두
                     stop_process(proc)
             events = _read_events(events_path)
-            text = log_path.read_text(encoding="utf-8", errors="replace")
+            text = log_path.read_bytes()[log_start:].decode("utf-8", errors="replace")
         for cam in job["cameras"]:
             with contextlib.suppress(OSError):
                 (out_dir / f"{cam}.part.png").unlink(missing_ok=True)
@@ -363,7 +406,7 @@ class LocalRenderer:
         elif device is not None and not device["names"]:
             res.fail(
                 "RENDER-001",
-                "렌더에 쓸 NVIDIA RTX 그래픽 카드(OptiX)를 찾지 못했습니다. NVIDIA 그래픽 드라이버를 최신으로 "
+                f"렌더에 쓸 NVIDIA RTX 그래픽 카드({'CUDA' if job['device'] == 'CUDA' else 'OptiX'})를 찾지 못했습니다. NVIDIA 그래픽 드라이버를 최신으로 "
                 "업데이트하고 PC를 다시 시작한 뒤 시도해 주세요.",
             )
         elif a.out_of_memory:
@@ -372,10 +415,16 @@ class LocalRenderer:
                 "이미지 크기를 줄여도 GPU 메모리가 부족합니다. 다른 프로그램을 닫고 다시 시도해 주세요. "
                 "계속되면 관리자에게 알려 주세요.",
             )
+        elif job["device"] == "CUDA" and a.failed_with(_CUDA):
+            res.fail(
+                "RENDER-014",
+                f"그래픽 드라이버 문제로 이 PC의 그래픽 카드에서 렌더하지 못했습니다. {self._driver_advice(res)} "
+                "이미 최신이면 드라이버 설치 화면에서 '사용자 정의 설치 > 새로 설치'를 골라 다시 설치해 주세요.",
+            )
         elif a.returncode != 0 or error is not None or len(res.cameras) < len(job["cameras"]):
             if res.error_ko is None:
                 cam = (error or {}).get("camera")
-                log.warning("렌더 실패: %s", (error or {}).get("detail", "")[-500:])
+                log.warning("렌더 실패: %s", self._detail(a))
                 where = f"{cam} " if cam else ""
                 res.fail(
                     "RENDER-009",

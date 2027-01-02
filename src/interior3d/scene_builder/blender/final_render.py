@@ -64,7 +64,7 @@ def run(
     bpy.ops.wm.open_mainfile(filepath=str(folder / job["blend"]))
     if job["engine"] == "CYCLES":
         names = select_device(job["device"])
-        emit({"event": "device", "names": names})
+        emit({"event": "device", "names": names, "type": job["device"]})
         if not names:
             return 1
     _apply(job, texture_limit)

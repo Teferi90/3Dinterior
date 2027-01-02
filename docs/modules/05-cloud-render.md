@@ -56,7 +56,7 @@
   "uploaded_bytes": 1048576, "error_ko": null }
 ```
 
-PC 렌더 결과에는 `target`, `gpu_memory_mb`(`before`·`peak`·`total`, PC 전체 사용량), 시점별 `gpu_memory_peak_mb`·`cycles_memory_mb`, `retries`, `texture_limit_px`, `notices`(아래 경고 코드)가 더 들어간다.
+PC 렌더 결과에는 `target`, `gpu_memory_mb`(`before`·`peak`·`total`, PC 전체 사용량), 시점별 `gpu_memory_peak_mb`·`cycles_memory_mb`, 실제로 쓴 방식 `device`, 드라이버 버전 `driver`, `retries`, `texture_limit_px`, `notices`(아래 경고 코드)가 더 들어간다.
 
 명령: `interior3d render <bundle_dir> [--cameras CAM-01,CAM-02] [--target local|runpod] [--estimate]`. `--target`을 생략하면 설정 `[render] target`(기본 `local`). PC 렌더의 `cost_usd`와 `billed_seconds`는 0
 
@@ -77,6 +77,7 @@ PC 렌더 결과에는 `target`, `gpu_memory_mb`(`before`·`peak`·`total`, PC �
 - FR-13 [PC] 카메라마다 걸린 시간, GPU 이름, 최대 GPU 메모리 사용량을 `render_result.json`에 기록 (전환 판단 자료)
 - FR-14 [PC] 렌더 전 점검: Blender 버전, OptiX GPU 인식, 남은 GPU 메모리. 문제가 있으면 한국어로 안내
 - FR-15 [PC] 메모리 부족이면 이미지 최대 크기를 2K로 제한해 1회만 다시 시도하고, 낮춘 사실을 결과에 남긴다
+- FR-16 [PC] 드라이버가 OptiX 렌더 코드를 준비하지 못하면(`Failed to load OptiX kernel`, `OPTIX_ERROR_*`) 같은 GPU에서 CUDA로 1회 다시 렌더하고, 이유와 드라이버 업데이트 방법을 `RENDER-013`으로 알린다. CUDA는 미리 만들어진 커널을 써서 이 단계를 거치지 않는다. CUDA도 안 되면 `RENDER-014`로 실패하며 CPU로는 바꾸지 않는다. 처음부터 CUDA를 쓰려면 `--device CUDA` 또는 설정 `[render] device`
 
 ### 경고 코드
 
@@ -94,6 +95,8 @@ PC 렌더 결과에는 `target`, `gpu_memory_mb`(`before`·`peak`·`total`, PC �
 | RENDER-010 | warn | GPU 메모리 부족으로 이미지 크기를 줄여 다시 렌더함 |
 | RENDER-011 | warn | 렌더 전 남은 GPU 메모리가 적음 |
 | RENDER-012 | error | PNG 크기가 작업 값과 다름 |
+| RENDER-013 | warn | OptiX 준비에 실패해 CUDA로 렌더함 (드라이버 업데이트 안내) |
+| RENDER-014 | error | CUDA도 드라이버 문제로 실패 |
 
 ## 5. 외부 도구·라이브러리
 
@@ -117,6 +120,7 @@ PC 렌더 결과에는 `target`, `gpu_memory_mb`(`before`·`peak`·`total`, PC �
 - AT-12 [PC] OptiX GPU가 없다는 응답이면 CPU로 렌더하지 않고 `failed` + 한국어 안내
 - AT-13 [PC] 메모리 부족 1회 → 2K 제한으로 재시도해 성공, 결과에 기록. 두 번째도 부족하면 `failed`, 재시도 1회만
 - AT-14 [PC] 취소·예외 때 Blender 프로세스가 종료됨
+- AT-15 [PC] OptiX 커널 오류 → 남은 카메라만 CUDA로 다시 렌더해 성공, 결과에 `device: CUDA`와 안내. CUDA도 실패하면 `failed` + 드라이버 안내, 재시도 1회만
 
 ## 7. 사람 확인 기준 (HC)
 
@@ -146,4 +150,4 @@ interior3d render bundle/rev-0000                        # 모든 시점
 - `render_cloud/local.py`(실행·감시·재시도), `render_cloud/gpu.py`(nvidia-smi), `render_cloud/worker/handler.py`(Blender 안 진입점)
 - `handler.py`는 `bpy`를 직접 쓰지 않고 `scene_builder/blender/final_render.py`를 부른다 (CLAUDE.md의 `bpy` 위치 규칙과 FR-4를 함께 지키기 위함)
 - 통과: AT-4, 7, 9, 11~14 (`tests/unit/render_cloud`), AT-8 (`tests/blender/test_final_render.py`)
-- **RTX 3060 Ti에서는 아직 돌려 보지 않았다.** OptiX 렌더, 실제 메모리 부족 문구 인식, 시간·메모리 값은 HC-3에서 처음 확인한다
+- RTX 3060 Ti 첫 실행(2027-01-02)에서 OptiX 커널을 불러오다 `OPTIX_ERROR_INTERNAL_COMPILER_ERROR`로 실패했다. 그래서 FR-16을 더했다. CUDA 렌더와 실제 메모리 부족 문구, 시간·메모리 값은 아직 이 PC에서 확인 전이다 (HC-3)
