@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -110,9 +111,16 @@ def offset_value(text: str, layer_map: LayerMap) -> float | None:
 
 
 def find_zones(
-    model: SpaceData, rooms: dict[str, Polygon], layer_map: LayerMap, notices: Notices
-) -> list[tuple[str, Polygon, float]]:
-    """`ceiling_marks` 닫힌 외곽 안에 `+숫자` 문자 → (실 id, 영역, 높이 차). 숫자 없는 외곽은 무시."""
+    model: SpaceData,
+    rooms: dict[str, Polygon],
+    layer_map: LayerMap,
+    notices: Notices,
+    step_of: Callable[[str, Polygon], float | None] = lambda _r, _z: None,
+) -> list[tuple[str, Polygon, float, str]]:
+    """`ceiling_marks` 닫힌 외곽 안에 `+숫자` 문자 → (실 id, 영역, 높이 차, 출처 plan|elevation).
+
+    숫자가 없는 외곽은 `step_of`(입면도에서 읽은 높이 차)가 있을 때만 쓰고, 없으면 무시.
+    """
     texts = [(t, offset_value(t.text, layer_map)) for t in model.texts]
     texts = [(t, v) for t, v in texts if v is not None]
     out = []
@@ -124,6 +132,16 @@ def find_zones(
             continue
         inside = [v for t, v in texts if g.contains(Point(t.pos))]
         if not inside:
+            rid = next((r for r, poly in rooms.items() if poly.buffer(1.0).contains(g)), None)
+            dz = step_of(rid, g) if rid else None
+            if rid and dz and not any(r == rid and z.intersects(g) for r, z, *_ in out):
+                out.append((rid, orient(g, sign=1.0), dz, "elevation"))
+                notices.add(
+                    "PLAN-047",
+                    "info",
+                    f"우물천장 외곽에 높이 문자가 없어 입면도에서 +{dz:,.0f}mm로 읽었습니다.",
+                    p.handle,
+                )
             continue
         hits = [(r, poly.intersection(g).area) for r, poly in rooms.items()]
         hits = [(r, a) for r, a in hits if a > 0.1 * g.area]
@@ -141,7 +159,7 @@ def find_zones(
         zone = rooms[rid].intersection(g)
         if zone.geom_type != "Polygon":
             continue
-        out.append((rid, orient(zone, sign=1.0), max(inside)))
+        out.append((rid, orient(zone, sign=1.0), max(inside), "plan"))
     return out
 
 

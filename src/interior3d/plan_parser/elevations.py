@@ -31,6 +31,7 @@ POS_TOL = 50.0  # 입면 문·창과 평면 문·창 가로 위치 (FR-16)
 WALL_FACE_ANGLE = 20.0
 JAMB_MIN = 600.0  # 창 세로틀로 볼 가장 짧은 세로선
 LEVEL_TOL = 30.0  # 양쪽 세로틀 아래 끝과 그 사이 가로선의 높이 차이
+STEP_MIN = 100.0  # 이보다 높이 솟아야 우물천장으로 봄
 WINDOW_DEPTH = 400.0  # 실 벽면에서 창 중심까지 거리 (벽 두께 안)
 NOT_DRAWN_ROLES = {"label_text", "sheet_frame"}
 FINISH_WORDS = ("마감",)
@@ -53,6 +54,8 @@ class Elevation:
     face: str = ""
     room_id: str | None = None
     wall_ids: list[str] = field(default_factory=list)
+    axis: Pt | None = None  # 종이 가로축의 모형 방향 (방과 짝지은 입면만)
+    start: float = 0.0  # 입면 왼쪽 끝의 axis 위 좌표
 
     @property
     def height(self) -> float:
@@ -278,6 +281,7 @@ def apply_elevations(
                 lo, hi = min(ps), max(ps)
                 wall_ids = _facing_walls(poly, walls, u, direction, lo, hi)
         e.wall_ids = sorted(wall_ids)
+        e.axis, e.start = u, lo
         _match_openings(e, eid, u, openings, notices)
         _match_line_windows(e, u, direction, lo, poly, openings)
         item["wall_ids"] = e.wall_ids
@@ -483,6 +487,38 @@ def _share_stacked_windows(openings: list[dict[str, Any]]) -> None:
                 o["sill_height"], o["head_height"] = r["sill_height"], r["head_height"]
                 o["height_source"] = "elevation"
                 break
+
+
+def ceiling_step(elevs: list[Elevation], rid: str, zone: Polygon, base: float) -> float | None:
+    """입면의 천장선 위로 솟은 상자 중 zone(우물천장 외곽)과 가로 위치·폭이 맞는 것의 윗면 높이.
+
+    상자 = 천장선 가까이에서 올라가는 양쪽 세로선과 그 위 끝을 잇는 가로선. 맞는 입면이 없거나 값이 서로 다르면 None.
+    """
+    found: set[float] = set()
+    for e in elevs:
+        if e.room_id != rid or e.axis is None:
+            continue
+        ps = [_proj(q, e.axis) for q in zone.exterior.coords]
+        x0, x1 = (e.box[0] + p - e.start for p in (min(ps), max(ps)))
+        sides: list[dict[float, None]] = [{}, {}]
+        for s in e.segs:
+            lo, hi = sorted((s.a[1] - e.floor, s.b[1] - e.floor))
+            if abs(s.a[0] - s.b[0]) >= 1.0 or hi < base + STEP_MIN or lo > base + STEP_MIN:
+                continue
+            for side, x in zip(sides, (x0, x1), strict=True):
+                if abs(s.a[0] - x) <= POS_TOL:
+                    side[round(hi, 1)] = None
+        for top in sides[0]:
+            if not any(abs(top - t) <= 2.0 for t in sides[1]):
+                continue
+            spans = [
+                (max(min(s.a[0], s.b[0]), x0), min(max(s.a[0], s.b[0]), x1))
+                for s in e.segs
+                if abs(s.a[1] - s.b[1]) < 1.0 and abs(s.a[1] - e.floor - top) <= 2.0
+            ]
+            if sum(b - a for a, b in _joined([c for c in spans if c[1] > c[0]])) >= 0.9 * (x1 - x0):
+                found.add(round(top))
+    return float(found.pop()) if len(found) == 1 else None
 
 
 def _finish_notes(e: Elevation, rid: str, texts: list[tuple[Pt, str]]) -> list[dict[str, Any]]:

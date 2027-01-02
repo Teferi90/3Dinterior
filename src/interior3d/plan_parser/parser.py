@@ -25,7 +25,13 @@ from interior3d.plan_parser.ceiling import (
     resolve_ceilings,
 )
 from interior3d.plan_parser.convert import ensure_dxf
-from interior3d.plan_parser.elevations import apply_elevations, find_elevations, room_ceiling, room_seen_by
+from interior3d.plan_parser.elevations import (
+    apply_elevations,
+    ceiling_step,
+    find_elevations,
+    room_ceiling,
+    room_seen_by,
+)
 from interior3d.plan_parser.finishes import floor_notes, wallpaper_notes
 from interior3d.plan_parser.furniture import find_builtins, find_furniture
 from interior3d.plan_parser.layer_map import LayerMap, norm_layer
@@ -45,7 +51,7 @@ from interior3d.plan_parser.walls import PlanGeometry, bbox_filter, polygon_poin
 #: 평면 후보 상자 밖으로 이만큼까지 같은 평면의 도형으로 본다
 CLIP_MARGIN_MM = 1000.0
 
-PARSER_VERSION = "0.4.2"
+PARSER_VERSION = "0.4.3"
 #: 모르는 레이어에 도형이 이만큼 많으면 대응표 보강 안내 (FR-2)
 UNKNOWN_LAYER_MIN = 100
 
@@ -449,13 +455,18 @@ def parse_drawing(
                 )
 
         # 우물천장 (FR-15b)
-        for rid, zone, dz in find_zones(m, room_polys, layer_map, notices):
+        def step_of(rid: str, zone: Polygon) -> float | None:
+            base = room_by_id[rid]["ceiling_height"]
+            top = ceiling_step(elevs, rid, zone, base)
+            return None if top is None else top - base
+
+        for rid, zone, dz, source in find_zones(m, room_polys, layer_map, notices, step_of):
             r = room_by_id[rid]
             r.setdefault("ceiling_zones", []).append(
                 {
                     "outline": polygon_points(zone),
                     "height": round(r["ceiling_height"] + dz, 1),
-                    "height_source": "plan",
+                    "height_source": source,
                 }
             )
 

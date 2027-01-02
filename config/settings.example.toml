@@ -18,6 +18,7 @@ default_builtin_finish = "FM-WHITE-01"  # 붙박이 문짝 기본 마감
 default_color_temp_k = 3000             # 조명 기호표 대응을 못 찾을 때
 builtin_height_mm = { base_cabinet = 850, wall_cabinet = 750, tall_cabinet = 0, wardrobe = 0, island = 900, shelf = 0 }   # 0 = 천장고까지
 wall_cabinet_bottom_mm = 1450
+tv_stand_height_mm = 500                # TV가 놓인 장의 높이 (도면에 높이가 없을 때)
 light_kind_by_size = [                  # [최대 폭 mm, 모양, 종류] 위에서부터 첫 일치
   [250, "round", "downlight"],
   [450, "round", "pendant"],

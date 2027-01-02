@@ -365,3 +365,16 @@ def test_shell_covers_rooms_and_walls() -> None:
     assert top[0][2] > 2.5 and bottom[1][2] < 0
     xs = [p[0] / 1000 for w in scene["walls"] for p in w["outline"]]
     assert top[0][0] == pytest.approx(min(xs)) and top[1][0] == pytest.approx(max(xs))
+
+
+def test_day_lamps_lean_to_white_balance() -> None:
+    """낮 프리셋은 도면 색온도(3000K)를 흰색 기준 쪽으로 당기고, 저녁은 그대로 쓴다."""
+    data = _example("02-living-kitchen.json")
+    data["lights"] = [
+        {"id": "L-001", "kind": "downlight", "position": [1000, 1000, 2400], "color_temp_k": 3000}
+    ]
+    temps = {}
+    for preset in ("day", "evening"):
+        data["render"]["lighting_preset"] = preset
+        temps[preset] = next(x.color_temp_k for x in build_plan(data).lights if x.name == "L-001")
+    assert temps["evening"] == 3000 < temps["day"] < 4400

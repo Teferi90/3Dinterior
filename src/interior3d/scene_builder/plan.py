@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from interior3d.library import Library, Resolved
 
 PRESETS_PATH = Path(__file__).with_name("presets.toml")
-PLAN_VERSION = "0.3.0"
+PLAN_VERSION = "0.3.1"
 SENSOR_MM = 36.0  # Blender 기본 센서 폭 = 35mm 환산 초점거리 기준
 
 #: preview = 검수 대기 에셋도 쓰고 경량 모델, final = 승인된 에셋만 쓰고 렌더용 모델
@@ -908,6 +908,13 @@ def _lights(data: dict[str, Any], lp: dict[str, Any], look: dict[str, Any]) -> l
         pt = Point(lamp["position"][:2])
         return next((r["id"] for r, p in rooms if p.contains(pt)), None)
 
+    def kelvin(k: float | None) -> int:
+        """조명 색온도. 낮에는 눈이 적응하듯 흰색 기준 쪽으로 당긴다 (역색온도에서 섞음)."""
+        if force_k:
+            return int(force_k)
+        k, a = k or lp["default_temp_k"], look.get("lamp_adapt", 0.0)
+        return round(1 / ((1 - a) / k + a / look["white_balance_k"]))
+
     def watt(lamp: dict[str, Any]) -> float:
         return lp.get(lamp["kind"], lp["ceiling_light"])
 
@@ -926,7 +933,7 @@ def _lights(data: dict[str, Any], lp: dict[str, Any], look: dict[str, Any]) -> l
         x, y, z = lamp["position"]
         sx, sy = lamp.get("size_mm") or (100, 100)
         kind = lamp["kind"]
-        k = int(force_k or lamp.get("color_temp_k") or lp["default_temp_k"])
+        k = kelvin(lamp.get("color_temp_k"))
         drop = {"pendant": lp["pendant_drop_mm"], "wall_light": 0}.get(kind, 5)
         energy = round(watt(lamp) * boost.get(where[lamp["id"]], 1.0) * scale, 3)
         shape = _LAMP_SHAPE.get(kind, "area_square")
@@ -943,7 +950,7 @@ def _lights(data: dict[str, Any], lp: dict[str, Any], look: dict[str, Any]) -> l
                 (m(c.x), m(c.y), m(r["ceiling_height"] - 10)),
                 (side, side),
                 round(lp["room_w_m2"] * p.area / 1e6 * scale, 3),
-                int(force_k or lp["default_temp_k"]),
+                kelvin(None),
                 visible=False,  # 도면에 없는 기구라 모양은 보이지 않게
             )
         )

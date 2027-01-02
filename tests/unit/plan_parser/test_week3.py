@@ -9,7 +9,17 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from make_test_dxf import Builder, Opening, Sheet, Transform, Viewport, _plan_sheet, _rect, _room_label
+from make_test_dxf import (
+    Builder,
+    Opening,
+    Sheet,
+    Transform,
+    Viewport,
+    _elevation_sheet,
+    _plan_sheet,
+    _rect,
+    _room_label,
+)
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
@@ -364,3 +374,57 @@ def test_loose_furniture_backs_to_wall(run, box: tuple, rotation: float) -> None
     _box(b, "Fur_B", *box, hidden=True)
     (f,) = run(b)["furniture"]
     assert f["rotation"] == pytest.approx(rotation, abs=0.1) and f["size"][0] == pytest.approx(2000)
+
+
+# ---------------------------------------------------------------- PC 렌더 점검에서 나온 것 (TV, 원, 우물천장)
+
+
+def test_tv_stands_on_its_cabinet(run) -> None:
+    """TV 이름은 얇은 화면에 붙고, 화면은 장 위에 16:9로 선다. 화면에 붙은 몸체 선은 따로 놓지 않는다."""
+    b = _room()
+    _box(b, "FUR", 1000, 3490, 3600, 3990)  # 장
+    _box(b, "FUR", 1600, 3660, 3000, 3700)  # 화면
+    _box(b, "FUR", 1800, 3700, 2800, 3820)  # 몸체
+    b.ensure_layer("0")
+    b.msp.add_text("55인치tv", height=100, dxfattribs={"layer": "0", "insert": (2000, 3300)})
+    s = run(b)
+    stand, tv = sorted(s["furniture"], key=lambda f: -f["size"][1])
+    assert len(s["furniture"]) == 2 and stand["label"] == "TV장" and stand["size"] == [2600, 500, 500]
+    assert tv["label"] == "55인치tv" and tv["position"][2] == 500
+    assert tv["size"] == [1400, 40, pytest.approx(787.5)] and tv["rotation"] == stand["rotation"] == 0
+    assert "PLAN-055" in _codes(s)
+
+
+def test_circles_make_an_upright_box(run) -> None:
+    """원만 모인 물건은 기울이지 않고 도면 축에 맞춘 상자로 둔다."""
+    b = _room()
+    for c in ((2000, 2000), (2260, 2210), (2050, 2430)):
+        b.msp.add_circle(c, 250, dxfattribs={"layer": "Fur_B"})
+    (f,) = run(b)["furniture"]
+    assert f["rotation"] % 90 == 0
+    assert f["size"][:2] == [pytest.approx(930, abs=2), pytest.approx(760, abs=2)]
+
+
+def _well(top: float, label: str | None = None) -> Builder:
+    b = _room()
+    layer = b.ensure_layer("c-door")
+    b.msp.add_lwpolyline(_rect(1500, 1200, 3600, 2800), close=True, dxfattribs={"layer": layer})
+    if label:
+        b.msp.add_text(label, height=150, dxfattribs={"layer": layer, "insert": (2400, 2000)})
+    vp = _plan_sheet(b, (-1500, -1500, 6500, 5500))
+    _room_label(b, vp, (2500, 500), "거실")
+    step = {"A": [((1500, 4000), (3600, 4000), 2400, top)]} if top else None
+    _elevation_sheet(b, (0, -40000), (0, 0, 5000, 4000), 2400, step, title="입면도 거실")
+    return b
+
+
+@pytest.mark.parametrize(
+    ("top", "label", "height", "source"),
+    [(2895, None, 2895, "elevation"), (0, None, None, None), (2895, "+150", 2550, "plan")],
+)
+def test_ceiling_well_height_from_elevation(run, top, label, height, source) -> None:
+    """숫자 없는 우물천장 외곽은 같은 자리에 솟은 상자가 입면도에 있을 때만 그 높이로 읽는다."""
+    s = run(_well(top, label))
+    zones = s["rooms"][0].get("ceiling_zones", [])
+    assert s["rooms"][0]["ceiling_height"] == 2400
+    assert [(z["height"], z["height_source"]) for z in zones] == ([(height, source)] if height else [])

@@ -32,6 +32,7 @@ default_temp_k = 3000          # 도면에 색온도가 없을 때
 #   sun_*             해: 높이, 가장 넓은 실의 큰 창 정면에서 비켜난 각도, 세기(W/㎡), 색온도, 그림자 번짐
 #   window_*          창 크기 면광원: 창 1㎡당 W, 색온도
 #   lamp_scale        실내 조명 배율. lamp_temp_k가 있으면 도면 색온도 대신 씀
+#   lamp_adapt        도면 색온도를 흰색 기준 쪽으로 당기는 정도 (0 = 그대로, 1 = 흰색). 낮에 창이 먼 쪽이 주황색으로 물드는 것을 줄임
 #   exposure, white_balance_k, look   사진 노출(단계), 흰색 기준 색온도, 대비
 [lighting.day]
 sky_strength = 0.08
@@ -43,6 +44,7 @@ sun_temp_k = 5500
 window_w_m2 = 16
 window_temp_k = 6500
 lamp_scale = 0.35
+lamp_adapt = 0.6
 exposure = 0.6
 white_balance_k = 4400
 look = "AgX - Medium High Contrast"
