@@ -440,7 +440,7 @@ start "$HOME\Documents\3d-test\hyundai\renders\rev-0000\CAM-01.png"
    interior3d project run hyundai --until parse
    ```
 
-3. 거실 가구 번호를 봅니다. 도면에 이름이 없는 가구는 크기로 찾습니다. 이 도면의 소파는 `3200×1200` 이고 번호는 `F-010` 입니다.
+3. 거실 가구 번호를 봅니다. 도면에 이름이 없는 가구는 크기로 찾습니다. 이 도면의 소파는 `3200×1200` 이고 번호는 `F-009` 입니다.
 
    ```powershell
    interior3d project furniture hyundai --room 거실
@@ -449,19 +449,20 @@ start "$HOME\Documents\3d-test\hyundai\renders\rev-0000\CAM-01.png"
 4. 그 번호에 소파를 지정합니다. `버전 1을 만들었습니다` 가 나오면 됩니다.
 
    ```powershell
-   interior3d project change hyundai F-010 asset_code SOFA-A01
+   interior3d project change hyundai F-009 asset_code SOFA-A01
    ```
 
 5. 3D 장면을 만들고 렌더합니다. `--cameras` 에 가구 번호를 쓰면 그 가구를 가까이 앞에서 본 그림이 나옵니다.
 
    ```powershell
    interior3d project run hyundai --from assemble --until assemble
-   interior3d render data\projects\hyundai\bundle\rev-0001 --cameras CAM-01,F-010
+   interior3d render data\projects\hyundai\bundle\rev-0001 --cameras CAM-01,F-009
    start data\projects\hyundai\renders\rev-0001
    ```
 
 - 가구를 다시 지정할 때마다 버전 번호가 1씩 늘어납니다. 5번의 `rev-0001` 을 4번에서 나온 번호로 바꿔 주세요 (버전 2 → `rev-0002`).
 - 제품이 도면 자리보다 50mm까지 큰 것은 놓을 수 있습니다. 더 크면 들어가지 않는다고 나옵니다.
+- 새 코드를 받은 뒤 도면을 다시 읽으려면 `interior3d project run hyundai --from parse --until parse` 를 실행합니다. 지정한 가구는 이어 받지만 **가구 번호와 버전 번호가 바뀔 수 있으니** 3번 목록과 `interior3d project status hyundai` 로 확인해 주세요.
 
 ### 6-6. 잘 안 될 때
 

@@ -166,3 +166,4 @@ interior3d preview scene.json --camera CAM-01            # .blend 저장 없이 
   - AT-14의 "창 개수"는 바깥을 보는 창만 센다. 실과 실 사이의 창(거실↔발코니)에 햇빛 광원을 두면 사실과 다르다
 - 통과: AT-14, 16, 20(기록) (`tests/blender/test_final_render.py`). AT-20: GPU 없는 클라우드 작업 환경에서 EEVEE 960px 43.5초. 개발 PC 실측은 아직
 - 아직: 문·창 `asset_code` 배치, HC-2·3
+- 낮 프리셋은 실내 조명 색온도를 흰색 기준 쪽으로 당긴다(`lamp_adapt`). 창에서 먼 주방이 주황색으로 물드는 것을 줄이기 위함이다. 저녁 프리셋은 도면 색온도 그대로 쓴다

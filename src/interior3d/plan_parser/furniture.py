@@ -45,6 +45,9 @@ MIN_CABINET_RUN = 500.0
 SPEC_TOL = 0.03  # 제품 사양 문자 vs 외곽 크기
 COLD_APPLIANCES = ("냉장고", "냉동고", "김치")
 WHOLE_RATIO = 0.85  # 붙은 칸들이 외접 사각형의 이만큼을 채우면 가구 하나
+TV_NAME = re.compile(r"tv(?!장)|티비|텔레비전", re.I)
+TV_DEPTH = 150.0  # 이보다 얇은 사각형만 TV 화면으로 봄
+TV_MIN_W = 600.0
 FURNITURE_ROLES = ("furniture", "sanitary", "builtin")
 #: 블록 이름이 제품명처럼 보이는가 (영문·숫자, 자동 이름 제외)
 PRODUCT_BLOCK = re.compile(r"^(?![A*]\$|\*U|\*D|_)[A-Za-z0-9][A-Za-z0-9\-_. ]{1,30}$")
@@ -432,6 +435,7 @@ def _loose_items(
             geoms.append(LineString(pts))
             recs.append((a.role, a.layer, a.handle))
             hidden.append(False)
+    round_from = len(geoms)  # 이 번호부터는 원
     for c in space.circles:
         if c.role in roles and not c.in_block and c.handle not in skip:
             geoms.append(Point(c.center).buffer(c.radius, quad_segs=4).exterior)
@@ -464,7 +468,13 @@ def _loose_items(
         lines = [
             (p, q) for i in idx for p, q in zip(geoms[i].coords, list(geoms[i].coords)[1:], strict=False)
         ]
-        for rect in _split_group(lines, dims, split=role != "sanitary"):
+        if min(idx) >= round_from:  # 원만 모인 물건에는 기운 방향이 없다: 도면 축에 맞춘 외곽
+            x0, y0, x1, y1 = unary_union([geoms[i] for i in idx]).bounds
+            rects = [[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]]
+            rects = rects if (x1 - x0) * (y1 - y0) >= MIN_FURNITURE_AREA else []
+        else:
+            rects = _split_group(lines, dims, split=role != "sanitary")
+        for rect in rects:
             ang, w, d = _rect_dims(rect)
             out.append(Item(rect, _norm_rot(ang), w, d, role or "", layer, handle))
     return out
@@ -638,6 +648,35 @@ def _spec_for(it: Item, specs: list[str], layer_map: LayerMap) -> tuple[dict[str
     return None
 
 
+def _is_panel(it: Item) -> bool:
+    """TV 화면처럼 얇고 긴 사각형."""
+    return it.depth <= TV_DEPTH and it.width >= TV_MIN_W
+
+
+def _tv_sets(items: list[Item]) -> tuple[list[Item], dict[int, Item]]:
+    """TV 화면이 놓인 장을 찾고(id(화면) → 장), 화면에 붙여 그린 TV 몸체·받침 선은 가구에서 뺀다."""
+    stands: dict[int, Item] = {}
+    extra: set[int] = set()
+    for tv in items:
+        if not _is_panel(tv) or not any(TV_NAME.search(t.text) for t in tv.texts):
+            continue
+        under = [
+            s for s in items if s is not tv and not _is_panel(s) and s.poly.buffer(1.0).contains(tv.poly)
+        ]
+        if under:
+            stands[id(tv)] = min(under, key=lambda s: s.poly.area)
+        extra |= {
+            id(p)
+            for p in items
+            if p is not tv
+            and not p.texts
+            and p.width <= tv.width
+            and p.depth <= TV_DEPTH
+            and p.poly.distance(tv.poly) <= 5.0
+        }
+    return [it for it in items if id(it) not in extra], stands
+
+
 def find_furniture(
     space: SpaceData,
     texts: list[TextRec],
@@ -675,11 +714,14 @@ def find_furniture(
             for j in tree.query(p.buffer(TEXT_REACH)):
                 d = polys[int(j)].distance(p)
                 # 여러 가구 안에 있으면 작은 쪽 (책상 위의 물건), 치수 문자는 크기가 맞는 쪽이 먼저
-                key = (not _size_fits(items[int(j)], t, layer_map), round(d), polys[int(j)].area)
+                wrong_tv = bool(TV_NAME.search(t.text)) and not _is_panel(items[int(j)])
+                key = (wrong_tv, not _size_fits(items[int(j)], t, layer_map), round(d), polys[int(j)].area)
                 if d <= TEXT_REACH and (best is None or key < best[0]):
                     best = (key, int(j))
             if best is not None:
                 items[best[1]].texts.append(t)
+    items, stands = _tv_sets(items)
+    stand_h = float(settings_pp.get("tv_stand_height_mm", 500))
     out: list[dict[str, Any]] = []
     for it in items:
         texts_sorted = sorted(it.texts, key=lambda t: it.poly.distance(Point(t.pos)))
@@ -726,9 +768,23 @@ def find_furniture(
             if "h" in dims:
                 h = dims["h"]
                 source = "plan"
+        z, rotation = 0.0, _back_to_wall(it, walls)
+        if any(it is s for s in stands.values()) and source == "default":
+            h = stand_h
+            name = name or "TV장"
+        if name and TV_NAME.search(name) and _is_panel(it) and source == "default":
+            h = w * 9 / 16
+            if (stand := stands.get(id(it))) is not None:
+                z, rotation = stand_h, _back_to_wall(stand, walls)
+            notices.add(
+                "PLAN-055",
+                "info",
+                f"'{name}'는 화면 비율 16:9로 세웠습니다 (높이 {h:.0f}mm, 바닥에서 {z:.0f}mm).",
+                it.handle,
+            )
         item: dict[str, Any] = {
-            "position": [round(it.center[0], 1) + 0.0, round(it.center[1], 1) + 0.0, 0],
-            "rotation": _back_to_wall(it, walls),
+            "position": [round(it.center[0], 1) + 0.0, round(it.center[1], 1) + 0.0, z],
+            "rotation": rotation,
             "size": [round(w, 1), round(d, 1), round(h, 1)],
             "size_source": source,
             "_rect": it.rect,
