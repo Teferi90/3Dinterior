@@ -60,7 +60,7 @@ nl = NaturalLanguageEditor(pm, library, client)
 nl.propose(pid, text, base_revision) -> Proposal    # 적용하지 않음
 ```
 
-- 명령: `interior3d project create|status|run [--from STAGE]|confirm STAGE|history|info|export <pid>`, `interior3d project edit <pid> "거실 바닥을 그레이 타일로"` (제안 표시 후 y/n)
+- 명령: `interior3d project create|status|run [--from STAGE]|confirm STAGE|history|info|export <pid>`, `interior3d project furniture <pid> [--room 거실]`(가구 번호 목록), `interior3d project change <pid> F-010 asset_code SOFA-A01`, `interior3d project edit <pid> "거실 바닥을 그레이 타일로"` (제안 표시 후 y/n)
 
 ## 5. 기능 요구사항
 
@@ -83,7 +83,7 @@ nl.propose(pid, text, base_revision) -> Proposal    # 적용하지 않음
 
 변경 적용 (모든 새 버전의 단일 창구)
 - FR-14 `apply_changes`: `changes`는 `[{target, field, to}]`. 허용 필드는 `scene.schema.json`의 `revision.changes.field` 목록뿐. 벽·문·창·치수·실 경계·천장고는 거부하고 "도면에서 디자이너가 수정해야 합니다" 안내
-- FR-15 바꿀 값 검사: 에셋 코드는 라이브러리에 approved로 있어야 하고, 가구 교체는 `Library.fits`를 통과해야 하며, 변형 id는 그 에셋에 있어야 함. `#RRGGBB`는 대문자로 정규화
+- FR-15 바꿀 값 검사: 에셋 코드는 라이브러리에 approved로 있어야 하고, 가구 교체는 `Library.fits`를 통과해야 하며(도면 치수는 어림값이라 설정 `[project] fit_margin_mm`만큼 커도 됨, 기본 50), 변형 id는 그 에셋에 있어야 함. `#RRGGBB`는 대문자로 정규화
 - FR-16 통과하면 부모 버전을 복사해 바꾸고 `revision.changes`(from/to/label_ko 자동 생성)를 채워 `scene/rev-NNNN.json`으로 저장, 장부·기록 갱신, 단계 `outdated` 처리, `current_revision` 이동
 - FR-17 `restore(rev)`: 그 버전 내용으로 새 버전 생성 (`via: restore`), 옛 파일은 그대로
 

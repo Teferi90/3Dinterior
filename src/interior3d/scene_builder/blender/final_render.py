@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import time
@@ -13,9 +14,12 @@ from pathlib import Path
 from typing import Any
 
 import bpy
+from mathutils import Vector
 
 Emit = Callable[[dict[str, Any]], None]
 ENGINES = {"CYCLES": "CYCLES", "EEVEE": "BLENDER_EEVEE", "WORKBENCH": "BLENDER_WORKBENCH"}
+EYE_M = 1.5
+WALL_GAP_M = 0.25
 _MEM = re.compile(r"Mem:\s*([\d.]+)\s*([KMG])")
 
 
@@ -56,6 +60,60 @@ def _apply(job: dict[str, Any], texture_limit: int | None) -> None:
         c.texture_limit_render = str(texture_limit)
 
 
+def furniture_camera(ob: bpy.types.Object) -> bpy.types.Object:
+    """가구 하나를 비스듬히 앞에서 보는 확인용 카메라. 벽에 막히지 않고 가장 멀리 설 수 있는 쪽을 고른다.
+
+    파일에는 저장하지 않는다. 가구는 원점 = 바닥면 중심, 정면 = -Y로 놓여 있다 (④ FR-13).
+    """
+    scene = bpy.context.scene
+    graph = bpy.context.evaluated_depsgraph_get()
+    size = ob.matrix_world.to_scale()
+    corners = [Vector(c) for c in ob.bound_box]
+    w, d = ((max(c[i] for c in corners) - min(c[i] for c in corners)) * abs(size[i]) for i in range(2))
+    center = ob.matrix_world.translation
+    turn = ob.matrix_world.to_euler().z
+    want = max(2.0, 1.1 * w) + d / 2
+    best: tuple[float, Vector] | None = None
+    for deg in (-30, 30, -15, 15, 0):
+        a = turn - math.pi / 2 + math.radians(deg)
+        way = Vector((math.cos(a), math.sin(a), 0.0))
+        skip = d / 2 + 0.05  # 가구 앞면에서 시작해 자기 자신에 막히지 않게
+        start = Vector((center.x, center.y, center.z + EYE_M)) + way * skip
+        hit, where, *_ = scene.ray_cast(graph, start, way, distance=want)
+        reach = skip + ((where - start).length - WALL_GAP_M if hit else want - skip)
+        if best is None or reach > best[0] + 0.05:
+            best = (reach, way)
+    assert best is not None
+    dist, way = max(best[0], d / 2 + 0.3), best[1]
+    spot = Vector((center.x, center.y, center.z + EYE_M)) + way * dist
+    side = Vector((-way.y, way.x, 0.0))
+    across, rise = [], []  # 카메라에서 본 모서리의 기울기 (좌우, 위아래)
+    for c in corners:
+        v = ob.matrix_world @ c - spot
+        ahead = max(-v.dot(way), 0.1)
+        across.append(abs(v.dot(side)) / ahead)
+        rise.append(v.z / ahead)
+    r = scene.render
+    tall = (max(rise) - min(rise)) / 2 * r.resolution_x / r.resolution_y
+    data = bpy.data.cameras.new(f"_view_{ob.name}")
+    data.sensor_width = 36.0
+    data.lens = min(max(18.0 / (max(*across, tall) * 1.25), 14.0), 35.0)
+    data.shift_y = (max(rise) + min(rise)) / 2 * data.lens / 36.0  # 카메라는 수평, 세로선은 곧게
+    cam = bpy.data.objects.new(data.name, data)
+    cam.location = spot
+    cam.rotation_euler = (math.pi / 2, 0.0, math.atan2(-way.y, -way.x) - math.pi / 2)
+    scene.collection.objects.link(cam)
+    return cam
+
+
+def _view(name: str) -> bpy.types.Object | None:
+    """시점 이름이면 그 카메라, 가구 번호(F-NNN)면 그 가구를 보는 카메라."""
+    ob = bpy.data.objects.get(name)
+    if ob is None or ob.type == "CAMERA":
+        return ob
+    return furniture_camera(ob) if name.startswith("F-") else None
+
+
 def run(
     job: dict[str, Any], folder: Path, out_dir: Path, emit: Emit, texture_limit: int | None = None
 ) -> int:
@@ -83,8 +141,8 @@ def run(
     bpy.app.handlers.render_stats.append(on_stats)
     bpy.app.handlers.render_cancel.append(on_cancel)
     for cam in job["cameras"]:
-        ob = bpy.data.objects.get(cam)
-        if ob is None or ob.type != "CAMERA":
+        ob = _view(cam)
+        if ob is None:
             emit({"event": "error", "camera": cam, "kind": "no_camera", "detail": cam})
             return 1
         scene.camera = ob

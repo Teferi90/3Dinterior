@@ -59,6 +59,7 @@ class NoChanges(ValueError):
 class _Ctx:
     scene: dict[str, Any]
     catalog: AssetCatalog | None
+    fit_margin_mm: float = 0.0
 
     def find(self, target: str) -> tuple[str, dict[str, Any]] | None:
         for group in ("rooms", "furniture", "openings", "builtins", "walls"):
@@ -178,7 +179,11 @@ def _validate(ctx: _Ctx, ch: dict[str, Any]) -> Notice | None:
             return bad
         if group == "furniture":
             footprint = _footprint(ctx, obj)
-            if footprint and ctx.catalog is not None and not ctx.catalog.fits(to, footprint):
+            if (
+                footprint
+                and ctx.catalog is not None
+                and not ctx.catalog.fits(to, footprint, ctx.fit_margin_mm)
+            ):
                 return _reject(
                     "PROJ-021",
                     f"{to}는 {_furniture_name(ctx, obj)} 자리({footprint[0]:.0f}×{footprint[1]:.0f}mm)에 들어가지 않습니다.",
@@ -275,13 +280,16 @@ def _apply_one(ctx: _Ctx, ch: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def apply_changes(
-    scene: dict[str, Any], changes: list[dict[str, Any]], catalog: AssetCatalog | None
+    scene: dict[str, Any],
+    changes: list[dict[str, Any]],
+    catalog: AssetCatalog | None,
+    fit_margin_mm: float = 0.0,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """변경 목록을 검사하고 적용한 새 장면과 revision.changes 목록을 돌려준다.
 
-    하나라도 검사에 걸리면 `ChangeRejected` (장면은 그대로). 바뀌는 것이 없으면 `NoChanges`.
+    가구는 도면 자리보다 `fit_margin_mm`까지 커도 들어가는 것으로 본다. 하나라도 검사에 걸리면 `ChangeRejected` (장면은 그대로). 바뀌는 것이 없으면 `NoChanges`.
     """
-    ctx = _Ctx(copy.deepcopy(scene), catalog)
+    ctx = _Ctx(copy.deepcopy(scene), catalog, fit_margin_mm)
     notices: list[Notice] = []
     records: list[dict[str, Any]] = []
     for raw in changes:

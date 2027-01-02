@@ -33,6 +33,7 @@ from interior3d.plan_parser.reader import InsertRec, PolyRec, Seg, SpaceData, Te
 Pt = tuple[float, float]
 TEXT_REACH = 600.0  # 가구 외곽에서 문자까지 (FR-13)
 GROUP_GAP = 50.0  # 블록이 아닌 가구 선 묶음
+WALL_BACK_MM = 100.0  # 가구가 벽에 등을 댄 것으로 보는 거리
 MIN_FURNITURE_AREA = 50_000.0  # 0.05㎡
 CORNER_TOL = 50.0  # 대각선 끝점과 외곽 꼭짓점
 SIZE_TOL = 0.10  # 치수 문자 vs 외곽 (PLAN-053)
@@ -388,6 +389,22 @@ _KIND_KO = {
 # ---------------------------------------------------------------- 이동 가구
 
 
+def _back_to_wall(it: Item, walls: Polygon | MultiPolygon | None) -> float:
+    """낱선으로 그린 가구의 회전: 앞면만 벽에 붙어 있으면 180도 돌린다.
+
+    도면의 사각형에는 앞뒤 표시가 없다. 소파·장처럼 벽에 등을 대고 놓인 것으로 본다.
+    블록은 그린 사람이 정한 방향이 있어 그대로 둔다.
+    """
+    if it.block_name or it.guess or walls is None or walls.is_empty:
+        return it.rotation
+    a = math.radians(it.rotation)
+    (x, y), nx, ny = it.center, math.sin(a), -math.cos(a)  # (nx, ny) = 앞쪽
+    front, back = (
+        walls.distance(Point(x + s * nx * it.depth / 2, y + s * ny * it.depth / 2)) for s in (1, -1)
+    )
+    return _norm_rot(it.rotation + 180.0) if front <= WALL_BACK_MM < back else it.rotation
+
+
 def _block_items(space: SpaceData, roles: tuple[str, ...]) -> list[Item]:
     out = []
     for ins in space.inserts:
@@ -632,6 +649,7 @@ def find_furniture(
     frozen_on_plan: set[str],
     notices: Notices,
     specs: list[str] | None = None,
+    walls: Polygon | MultiPolygon | None = None,
 ) -> list[dict[str, Any]]:
     """이동 가구·위생도기·에어컨 → 장면 명세 furniture 항목 (id·room_id는 부르는 쪽에서)."""
     dims_texts = [
@@ -710,7 +728,7 @@ def find_furniture(
                 source = "plan"
         item: dict[str, Any] = {
             "position": [round(it.center[0], 1) + 0.0, round(it.center[1], 1) + 0.0, 0],
-            "rotation": it.rotation,
+            "rotation": _back_to_wall(it, walls),
             "size": [round(w, 1), round(d, 1), round(h, 1)],
             "size_source": source,
             "_rect": it.rect,

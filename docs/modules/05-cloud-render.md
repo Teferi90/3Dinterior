@@ -58,7 +58,7 @@
 
 PC 렌더 결과에는 `target`, `gpu_memory_mb`(`before`·`peak`·`total`, PC 전체 사용량), 시점별 `gpu_memory_peak_mb`·`cycles_memory_mb`, 실제로 쓴 방식 `device`, 드라이버 버전 `driver`, `retries`, `texture_limit_px`, `notices`(아래 경고 코드)가 더 들어간다.
 
-명령: `interior3d render <bundle_dir> [--cameras CAM-01,CAM-02] [--target local|runpod] [--estimate]`. `--target`을 생략하면 설정 `[render] target`(기본 `local`). PC 렌더의 `cost_usd`와 `billed_seconds`는 0
+명령: `interior3d render <bundle_dir> [--cameras CAM-01,CAM-02] [--target local|runpod] [--estimate]`. `--cameras`에 가구 번호(`F-010`)를 쓰면 그 가구를 비스듬히 앞에서 본 확인용 그림을 만든다(장면 명세에는 저장하지 않음). `--target`을 생략하면 설정 `[render] target`(기본 `local`). PC 렌더의 `cost_usd`와 `billed_seconds`는 0
 
 ## 4. 기능 요구사항
 
@@ -90,7 +90,7 @@ PC 렌더 결과에는 `target`, `gpu_memory_mb`(`before`·`peak`·`total`, PC �
 | RENDER-005 | error | 이미지를 줄여도 GPU 메모리 부족 |
 | RENDER-006 | error | 이 PC에서 다른 렌더가 도는 중 |
 | RENDER-007 | error | 취소함 |
-| RENDER-008 | error | 없는 시점 이름 |
+| RENDER-008 | error | 없는 시점 이름이나 가구 번호 |
 | RENDER-009 | error | Blender 오류 (`render.log` 확인) |
 | RENDER-010 | warn | GPU 메모리 부족으로 이미지 크기를 줄여 다시 렌더함 |
 | RENDER-011 | warn | 렌더 전 남은 GPU 메모리가 적음 |

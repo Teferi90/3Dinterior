@@ -45,7 +45,7 @@ from interior3d.plan_parser.walls import PlanGeometry, bbox_filter, polygon_poin
 #: 평면 후보 상자 밖으로 이만큼까지 같은 평면의 도형으로 본다
 CLIP_MARGIN_MM = 1000.0
 
-PARSER_VERSION = "0.4.1"
+PARSER_VERSION = "0.4.2"
 #: 모르는 레이어에 도형이 이만큼 많으면 대응표 보강 안내 (FR-2)
 UNKNOWN_LAYER_MIN = 100
 
@@ -503,6 +503,7 @@ def parse_drawing(
             frozen_plan,
             notices,
             _spec_texts(choice, layer_map),
+            geometry.wall_union,
         )
         found_f.sort(key=lambda f: sort_key_min_yx(f["_rect"]))
         for n, f in enumerate(found_f, start=1):

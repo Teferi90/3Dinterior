@@ -100,6 +100,16 @@ def test_selected_cameras(env: Env) -> None:
     assert res.status == "failed" and "CAM-99" in res.error_ko and len(env.calls) == 1
 
 
+def test_furniture_view(env: Env) -> None:
+    """가구 번호를 주면 그 가구를 보는 확인용 시점으로 렌더한다. 시점을 안 주면 들어가지 않는다."""
+    res = env.renderer("ok").render(env.bundle, env.out, ["F-001", "CAM-01"])
+    assert res.status == "done" and list(res.cameras) == ["CAM-01", "F-001"]
+    assert (env.out / "F-001.png").is_file()
+    res = env.renderer("no_camera").render(env.bundle, env.out, ["F-999"])
+    assert res.status == "failed" and "F-999" in res.error_ko
+    assert res.notices.to_list()[-1]["code"] == "RENDER-008"
+
+
 def test_at04_timeout_keeps_finished(env: Env) -> None:
     """AT-4 31분 지나면 timeout, 끝난 카메라 이미지는 남고 Blender는 꺼짐."""
 

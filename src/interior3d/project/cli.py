@@ -30,7 +30,10 @@ def _pm() -> ProjectManager:
     settings = get_settings()
     library = open_library(settings)
     return ProjectManager(
-        settings.data_dir, modules=ConnectedModules(settings, library), library=LibraryCatalog(library)
+        settings.data_dir,
+        modules=ConnectedModules(settings, library),
+        library=LibraryCatalog(library),
+        fit_margin_mm=float(settings.get("project", "fit_margin_mm", 0)),
     )
 
 
@@ -97,6 +100,20 @@ def _info(a: argparse.Namespace) -> int:
     return 0
 
 
+def _furniture(a: argparse.Namespace) -> int:
+    scene = _pm().load_revision(a.pid)
+    rooms = {r["id"]: r["name"] for r in scene["rooms"]}
+    found = [f for f in scene["furniture"] if not a.room or a.room in rooms.get(f.get("room_id"), "")]
+    for f in found:
+        size = "×".join(f"{v:.0f}" for v in f["size"]) + " mm" if f.get("size") else "크기 모름"
+        code = f.get("asset_code") or "회색 상자"
+        print(
+            f"{f['id']}  {rooms.get(f.get('room_id'), '실 밖')}  {f.get('label') or '이름 없음'}  {size}  {code}"
+        )
+    print(f"모두 {len(found)}개")
+    return 0
+
+
 def _change(a: argparse.Namespace) -> int:
     pm = _pm()
     change = {"target": a.target, "field": a.field, "to": None if a.to == "-" else a.to}
@@ -104,6 +121,8 @@ def _change(a: argparse.Namespace) -> int:
         change["room_id"] = a.room
     base = a.base if a.base is not None else pm.status(a.pid).current_revision
     n = pm.apply_changes(a.pid, base, [change], by=a.by, via="consult", label=a.label)
+    for c in pm.load_revision(a.pid, n)["revision"]["changes"]:
+        print(c["label_ko"])
     print(f"버전 {n}을 만들었습니다.")
     return 0
 
@@ -162,6 +181,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     sp.add_argument("pid")
     sp.add_argument("stage", choices=CONFIRMABLE)
     sp.add_argument("--note")
+    sp = add("furniture", _furniture, "도면에서 읽은 가구 목록 (번호·실·크기·지정한 에셋)")
+    sp.add_argument("pid")
+    sp.add_argument("--room", help="실 이름에 든 글자 (예: 거실)")
     sp = add("change", _change, "상담 변경 하나 적용 (새 버전)")
     sp.add_argument("pid")
     sp.add_argument("target", help="객체 id (예: R-001)")

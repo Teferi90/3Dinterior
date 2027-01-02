@@ -56,6 +56,38 @@ def test_connected_parse_and_reparse(tmp_path: Path) -> None:
     assert room["finishes"]["floor"] == "FL-OAK-01"
 
 
+def test_cli_place_furniture(tmp_path: Path, monkeypatch, capsys) -> None:
+    """명령만으로: 도면 읽기 → 가구 목록에서 번호 확인 → 승인한 가구 지정."""
+    from interior3d.cli import main
+    from interior3d.common.settings import get_settings
+    from interior3d.library.store import Library
+
+    (tmp_path / "config").mkdir()
+    shutil.copy(REPO_ROOT / "config" / "settings.example.toml", tmp_path / "config")
+    monkeypatch.setenv("INTERIOR3D_HOME", str(tmp_path))
+    get_settings.cache_clear()
+    try:
+        dxf = str(DXF / "c07_furniture.dxf")
+        assert main(["project", "create", "예시", "--id", "demo", "--drawing", dxf]) == 0
+        assert main(["project", "run", "demo", "--until", "parse"]) == 0
+        capsys.readouterr()
+        assert main(["project", "furniture", "demo"]) == 0
+        out = capsys.readouterr().out
+        first = next(x for x in out.splitlines() if x.startswith("F-001"))
+        assert "mm" in first and "회색 상자" in first and "모두" in out
+        assert main(["project", "furniture", "demo", "--room", "없는실"]) == 0
+        assert "모두 0개" in capsys.readouterr().out
+        lib = Library.from_settings(get_settings())
+        scene = json.loads((tmp_path / "data/projects/demo/scene/rev-0000.json").read_text(encoding="utf-8"))
+        w, d = scene["furniture"][0]["size"][:2]
+        add_furniture(lib, tmp_path, "SOFA-T01", size=(w + 11, d, 800))
+        assert main(["project", "change", "demo", "F-001", "asset_code", "SOFA-T01"]) == 0
+        out = capsys.readouterr().out
+        assert "회색 상자 → SOFA-T01" in out and "버전 1" in out
+    finally:
+        get_settings.cache_clear()
+
+
 def test_library_catalog_changes(tmp_path: Path) -> None:
     """⑧ ↔ ③ 실제 라이브러리로 가구 교체·색상 변경 검사, 에셋이 바뀌면 해시도 바뀜."""
     lib = make_library(tmp_path)
