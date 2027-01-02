@@ -9,7 +9,7 @@
                                       │
                        ④ 장면 조립기 (장면 명세 + 라이브러리 → .blend)
                                       │
-                       ⑤ 클라우드 렌더 (RunPod GPU, Cycles) → 투시도 PNG
+                       ⑤ 최종 렌더 (사무실 PC GPU, 부족하면 RunPod, Cycles) → 투시도 PNG
                                       │
                        ⑥ 비교 이미지 합성 (리비전 A vs B) → 비교 PNG
 
@@ -52,7 +52,7 @@ interior3d serve      # 운영 화면
 | 사진→3D 생성 | Tripo API |
 | 제품 정보 AI 자동 채우기, 자연어 수정 (선택) | Claude API |
 | 미리보기 렌더 (수십 초) | 사무실 PC, Blender EEVEE 또는 Workbench, 저해상도, 경량 에셋 |
-| 최종 투시도 렌더 | RunPod GPU, Blender Cycles |
+| 최종 투시도 렌더 | 사무실 PC GPU(RTX 3060 Ti 8GB), Blender Cycles. 부족하면 RunPod GPU ([기준](modules/05-cloud-render.md)) |
 
 ## 저장 위치 (`data/`, Git 제외)
 
